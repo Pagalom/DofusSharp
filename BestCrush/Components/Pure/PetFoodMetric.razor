@@ -1,0 +1,20 @@
+@using BestCrush.Services
+@inject BestCrushSettingsService Settings
+@implements IDisposable
+<button type="button" class="food-metric" title="@Alternate" @onclick="Toggle" @onclick:stopPropagation="true">
+    @if(ShowLabel){<small>@Label :</small>} <span>@Value</span>
+</button>
+@code {
+    [Parameter] public int? Quantity {get;set;}
+    [Parameter] public long? Cost {get;set;}
+    [Parameter] public bool ShowLabel {get;set;}=true;
+    private string Label=>Settings.PetFoodShowPrice?"prix lvl100":"nb lvl100";
+    private string Value=>Settings.PetFoodShowPrice?Money:Count;
+    private string Count=>Quantity?.ToString("N0")??"—";
+    private string Money=>Cost is {} value?$"{value:N0} K":"—";
+    private string Alternate=>Settings.PetFoodShowPrice?$"nb lvl100 : {Count}":$"prix lvl100 : {Money}";
+    private void Toggle()=>Settings.PetFoodShowPrice=!Settings.PetFoodShowPrice;
+    protected override void OnInitialized()=>Settings.PetFoodDisplayChanged+=Changed;
+    private void Changed()=>_=InvokeAsync(StateHasChanged);
+    public void Dispose()=>Settings.PetFoodDisplayChanged-=Changed;
+}

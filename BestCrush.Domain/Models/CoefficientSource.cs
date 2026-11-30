@@ -4,5 +4,6 @@ public enum CoefficientSource
 {
     Manual,
     InGameAutomatic,
-    DofocusInitial
+    DofocusInitial,
+    Unknown
 }

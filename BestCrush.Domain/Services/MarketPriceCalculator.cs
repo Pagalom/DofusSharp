@@ -21,6 +21,15 @@ internal static class MarketPriceCalculator
         if (prices.Length == 0)
             return null;
 
+        if (prices[0].ObjectType == MarketObjectType.Rune)
+        {
+            var reference = RuneMarketRanking.Reference(prices);
+            return reference is null ? null : new MarketValueResult(
+                quantity * ((double)reference.Price / reference.Quantity),
+                quantity % reference.Quantity != 0, [reference])
+            { UnitValuation = new(quantity, reference) };
+        }
+
         long remaining = (long)Math.Floor(quantity);
         double fraction = quantity - remaining;
         bool isEstimated = fraction > 0.000001;

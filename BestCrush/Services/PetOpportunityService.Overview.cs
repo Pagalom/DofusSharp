@@ -9,6 +9,7 @@ namespace BestCrush.Services;
 public sealed record PetFoodValue(PetFood Food,long LotPrice,int LotQuantity)
 {
     public DateTime? ObservedAtUtc {get;init;}
+    public PetFoodMarketRow? MarketRow {get;init;}
     public double UnitPrice => (double)LotPrice/LotQuantity;
     public double ExperiencePerKama => Food.Experience/UnitPrice;
 }
@@ -52,7 +53,7 @@ internal sealed partial class PetOpportunityService
         var rows=owned.Select(p=>new PetAssessment(p.Species,p,null,null,[],null,null)).ToArray();
         return new(server,rows,[],checks,inventory,bank,containers.Any(c=>c.Container=="inventory"),containers.Any(c=>c.Container=="bank"),
             professions.ForWindow(window,server) is {Count:>0},true,definitions.Count,0)
-        {Stock=source,BudgetKamas=settings?.ProductionBudgetKamas is >0 and var budget ? budget : null,
+        {Stock=source,BudgetKamas=settings?.PetFoodBudgetKamas,
             OwnedChecks=checks,PetPriceChecks=PetPriceReviews(owned.Select(p=>p.Species),quotes.ToDictionary(q=>q.Key,q=>q.Value.ObservedAtUtc),[],now.UtcDateTime),
             RelevantPriceItems=species.Keys.Concat(definitions.Keys).ToHashSet(),AnalysisComplete=false,OwnedAnalysisComplete=false};
     }

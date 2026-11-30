@@ -1232,9 +1232,9 @@ public sealed class CrushSessionOverlayPage
         _discountedTotal.Text =
             _lastDiscountedTotalValue
                 is double adjustedTotal
-                ? $"Valeur ajustée (-{_lastDiscountPercent:0.##} %) : " +
+                ? $"Après taxe de mise en vente ({_lastDiscountPercent:0.##} %) : " +
                   $"{adjustedTotal:N0} K"
-                : $"Valeur ajustée (-{_lastDiscountPercent:0.##} %) : —";
+                : $"Après taxe de mise en vente ({_lastDiscountPercent:0.##} %) : —";
 
         _discountedTotal.TextColor =
             _lastDiscountedTotalValue is null

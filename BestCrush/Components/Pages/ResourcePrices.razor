@@ -73,7 +73,7 @@
                         <th style="width:14%;">Prix x10</th>
                         <th style="width:14%;">Prix x100</th>
                         <th style="width:14%;">Prix x1000</th>
-                        <th style="width:26%;">XP/u · XP/K</th>
+                        <th style="width:26%;">XP/u · lvl100</th>
                     </tr>
                 </thead>
 
@@ -136,7 +136,7 @@
                                     OnChange="e => SavePriceAsync(row, 1000, e)" />
                             </td>
 
-                            <td><PetFoodYield @key="row.DofusDbId" Food="row.Food" UnitPrice="row.UnitPrice" /></td>
+                            <td><PetFoodYield @key="row.DofusDbId" Food="row.Food" UnitPrice="row.UnitPrice" Price1="row.Price1" Price10="row.Price10" Price100="row.Price100" Price1000="row.Price1000" /></td>
 
                         </tr>
                     }

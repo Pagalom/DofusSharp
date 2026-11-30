@@ -10,7 +10,7 @@
 
 @if (Host.Get(WindowId) is { } window)
 {
-    <section @ref="_root" class="overlay-shell @(window.Kind==WorkspaceOverlayKind.Control ? "control-shell" : window.Kind==WorkspaceOverlayKind.Runes ? "rune-ranking-shell" : null) @(window.Kind==WorkspaceOverlayKind.Popup?"popup-shell":null)" @onpointerenter="()=>Host.Pointer(WindowId,true)" @onpointerleave="()=>Host.Pointer(WindowId,false)">
+    <section @ref="_root" class="overlay-shell @(window.Kind==WorkspaceOverlayKind.Control ? "control-shell" : window.Kind is WorkspaceOverlayKind.Runes or WorkspaceOverlayKind.Foods ? "rune-ranking-shell" : null) @(window.Kind==WorkspaceOverlayKind.Popup?"popup-shell":null)" @onpointerenter="()=>Host.Pointer(WindowId,true)" @onpointerleave="()=>Host.Pointer(WindowId,false)">
     @if(window.Kind == WorkspaceOverlayKind.Control)
     {
         <div class="control-grip" title="Déplacer" data-overlay-hit="2">⠿</div>
@@ -32,6 +32,7 @@
             }
         </header>
         <main class="overlay-body">
+        <CascadingValue Name="OverlayWindowId" Value="@WindowId" IsFixed="true">
         @if(window.Popup is { } popup)
         {
             @if(popup.Comparison is { } comparison)
@@ -45,13 +46,15 @@
                     var basic=RuneQuantity(normal,rune.DofusDbId);var value=RunePrice(normal,rune.DofusDbId);
                     var focused=RuneQuantity(scenario,rune.DofusDbId);var focusValue=RunePrice(scenario,rune.DofusDbId);
                     <tr>
-                        <td><MarketFreshnessIcon Freshness="@(OverlayMarketFreshness.Oldest(unit?.UsedObservations) is {} at ? PetDataFreshness.Price(at) : DataFreshness.Stale)" /><button class="copy-name" @onclick="()=>Copy([rune.Name])">@rune.Name</button></td>
+                        <td><MarketFreshnessIcon Freshness="@(OverlayMarketFreshness.Oldest(unit?.UsedObservations) is {} at ? PetDataFreshness.Price(at) : DataFreshness.Stale)" LabelOverride="@(OverlayMarketFreshness.Oldest(unit?.UsedObservations)?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")??"")" /><button class="copy-name" @onclick="()=>Copy([rune.Name])">@rune.Name</button></td>
                         <td><button class="value-button @(best is not null && best.FocusedCharacteristic is null && normal==best?"best":null)" title="@(normal is null?MissingCrush(comparison):"Choisir sans focus")" disabled="@(normal is null)" @onclick="()=>SelectFocus(comparison,null)"><strong>@Money(value?.Value)</strong><small>@if(basic is not null){<text>× @Number(basic) · </text>}@UnitMoney(basic>0?value?.Value/basic:unit?.Value) / u</small></button></td>
                         <td><button class="value-button @(best is not null && ReferenceEquals(best,scenario)?"best":null) @(Data.Selection.Focus==rune.Characteristic?"selected":null)" title="@(scenario is null?MissingCrush(comparison):"Choisir ce focus")" disabled="@(scenario is null)" @onclick="()=>SelectFocus(comparison,rune.Characteristic)"><strong>@Money(focusValue?.Value)</strong><small>@if(focused is not null){<text>× @Number(focused) · </text>}@UnitMoney(focused>0?focusValue?.Value/focused:unit?.Value) / u</small></button></td>
                     </tr>
                 }
                 </tbody><tfoot><tr><td>Total sans focus</td><td><button class="value-button @(best is not null && best.FocusedCharacteristic is null?"best":null) @(Data.Selection.Focus is null?"selected":null)" disabled="@(normal is null)" @onclick="()=>SelectFocus(comparison,null)">@Money(comparison.GrossRuneValue(null))</button></td><td><small>Un focus à la fois</small></td></tr></tfoot></table></div>
             }
+            else if(popup.FoodLots is {} foodLots)
+            {<PetFoodLotTable Row="foodLots" />}
             else if(popup.Mounts.Count>0)
             {
                 <div class="overlay-mount-list">@foreach(var mount in popup.Mounts){<OverlayMountRow Mount="mount" CopyRequested="Copy" />}</div>
@@ -98,7 +101,7 @@
                     <small>Niv. @profit.Item.Level ·
                     @if(Data.CanChooseInventoryRoll){<button class="roll-selector" title="Choisir un exemplaire en inventaire" @onclick="ToggleRoll">@profit.RollLabel <i class="bi bi-chevron-down"></i></button>}
                     else{<span>@profit.RollLabel</span>}
-                    @if(crushing){if(profit.Crushing?.Coefficient is { } coefficient){<text> · @coefficient.CoefficientPercent.ToString("N2")%</text>}else{<i class="bi bi-info-circle warning" title="Coefficient non relevé : concassez un exemplaire pour le connaître."></i>}} @if(profit.ActualRollUnavailable){<i class="bi bi-exclamation-circle warning" title="Jet non reçu : ouvrez l’inventaire dans Dofus."></i>}</small>
+                    @if(crushing){<text> · </text>@if(profit.Crushing?.Coefficient is {IsUnknown:false} coefficient){<text>@coefficient.CoefficientPercent.ToString("N2")%</text>}else{<MarketFreshnessIcon IsUnknown="true" LabelOverride="INCONNUE"><text>[100 %]</text></MarketFreshnessIcon>}} @if(profit.ActualRollUnavailable){<i class="bi bi-exclamation-circle warning" title="Jet non reçu : ouvrez l’inventaire dans Dofus."></i>}</small>
                 </span></div>
                 <div class="main-profit"><small>@ProfitabilityOverlaySnapshot.RouteName(route)</small><div class="gain-row"><strong class="gain @Tone(profit.Gain(route,focus))" title="@MissingProfit(profit,route,focus)">@Signed(profit.Gain(route,focus)) @if(!Data.Loading && profit.Gain(route,focus) is null){<i class="bi bi-info-circle warning" style="font-size:14px"></i>}</strong>
                 @if(checks.Count>0){<button class="price-check" title="Prix à actualiser · cliquer pour copier" @onpointerenter="()=>Hover(checkPopup)" @onpointerleave="()=>Host.LeavePopup(checkPopup.Key)" @onclick="()=>Copy(checks.Select(l=>l.Name))"><i class="bi bi-arrow-repeat"></i> @checks.Count</button>}</div>
@@ -118,7 +121,6 @@
                     var runes=new OverlayPopup($"runes:{profit.FocusId}","Comparer les focus",[],profit);
                     <button class="metric hoverable" @onpointerenter="()=>Hover(runes)" @onpointerleave="()=>Host.LeavePopup(runes.Key)" @onclick="()=>Copy(OverlayMarketFreshness.OutdatedNames(profit.RuneChecks))"><span>Runes · @(focus is { } focused ? BestCrush.Components.Pages.ForgemagingWorkspace.StatName(focused) : "sans focus")</span><strong>@Money(profit.GrossRuneValue(focus))</strong></button>
                     @if(profit.FmCost>0 || !profit.FmCostKnown){<div class="metric"><span>FM</span><strong>@(profit.FmCostKnown?Money(profit.FmCost):"—")</strong></div>}
-                    @if(scenario?.DiscountPercent is > 0 and var discount){<small class="muted">Décote @discount.ToString("N0") % incluse dans le gain.</small>}
                 }
                 else
                 {
@@ -126,7 +128,7 @@
                     <button class="metric hoverable" @onpointerenter="()=>Hover(sale)" @onpointerleave="()=>Host.LeavePopup(sale.Key)" @onclick="()=>Copy(OverlayMarketFreshness.OutdatedNames(profit.PurchaseChecks.Concat(profit.PurchaseDetails)))"><span>Vente conseillée</span><strong>@Money(profit.Sale)</strong></button>
                 }
                 <details class="possibilities" open="@_possibilities"><summary @onclick="()=>_possibilities=!_possibilities" @onclick:preventDefault>Comparer les possibilités <i class="bi @(_possibilities?"bi-chevron-up":"bi-chevron-down")"></i></summary>
-                @foreach(var possibility in Enum.GetValues<OverlayRoute>())
+                @foreach(var possibility in profit.AvailableRoutes)
                 {
                     <button class="route @(route==possibility?"selected":null)" disabled="@(profit.Crushing is null && ProfitabilityOverlaySnapshot.IsCrushing(possibility))" @onclick="()=>Data.ChooseRoute(possibility)"><span class="radio-dot"></span><span>@ProfitabilityOverlaySnapshot.RouteName(possibility)</span><small>@Signed(profit.Gain(possibility,focus))</small></button>
                 }
@@ -136,10 +138,12 @@
             @if(Data.Loading){<div class="loading" aria-label="Calcul en cours"></div>}
             @if(Data.Error is { } error){<small class="warning">@error</small>}
         }
+        else if(window.Kind==WorkspaceOverlayKind.Foods)
+        {<PetFoodMarketTable Server="@Data.PetMarketServer" Show80="false" Overlay="true" AllowHiding="true" />}
         else if(window.Kind==WorkspaceOverlayKind.Pets)
         {
             <PetMarketOverlay Report="Data.PetReport" ServerKnown="Data.PetServerKnown" Error="@Data.PetError" CopyRequested="Copy"
-                UseStocks="Data.PetFoods.Selection.UseStocks" SkippedFoods="Data.PetFoods.Selection.Skipped.Count"
+                UseStocks="Data.PetFoods.Selection.UseStocks" SkippedFoods="Data.PetFoods.Selection.ChoiceDepth"
                 UseStocksChanged="Data.PetFoods.SetUseStocks" NextFoodRequested="Data.PetFoods.Skip"
                 PreviousFoodRequested="Data.PetFoods.Previous" ResetFoodsRequested="Data.PetFoods.Reset" />
             <button class="text-action open-module" @onclick='()=>Data.OpenModule("familiers-xp")'>Ouvrir le module <i class="bi bi-box-arrow-up-right"></i></button>
@@ -184,6 +188,7 @@
             @if(module.Cards.Count>0){<button class="text-action open-module" @onclick="()=>Data.OpenModule(module.ModuleSlug)">Ouvrir le module <i class="bi bi-box-arrow-up-right"></i></button>}
         }
         @if(_copyFeedback is not null){<div class="copy-feedback" role="status">@_copyFeedback</div>}
+        </CascadingValue>
         </main>
     }
     @foreach(var edge in Edges){<div class="resize-edge @edge.Css" title="Redimensionner" data-overlay-hit="@edge.Hit"></div>}
@@ -206,7 +211,7 @@
     private bool _ownedItemOnly;
     private Guid _lastFocusId;
     private string? _copyFeedback;
-    private static readonly WorkspaceOverlayKind[] Kinds=[WorkspaceOverlayKind.Runes,WorkspaceOverlayKind.Profitability,WorkspaceOverlayKind.Crush,WorkspaceOverlayKind.Forgemaging,WorkspaceOverlayKind.Breeding,WorkspaceOverlayKind.Pets,WorkspaceOverlayKind.Journey];
+    private static readonly WorkspaceOverlayKind[] Kinds=[WorkspaceOverlayKind.Runes,WorkspaceOverlayKind.Profitability,WorkspaceOverlayKind.Crush,WorkspaceOverlayKind.Forgemaging,WorkspaceOverlayKind.Breeding,WorkspaceOverlayKind.Pets,WorkspaceOverlayKind.Foods,WorkspaceOverlayKind.Journey];
     private static readonly (string Css,int Hit)[] Edges=[("left",10),("right",11),("top",12),("top-left",13),("top-right",14),("bottom",15),("bottom-left",16),("bottom-right",17)];
     protected override void OnInitialized()
     {
@@ -271,7 +276,7 @@
         (value.Crushing?.PotentialRunes ?? []).Concat(value.Crushing?.Scenarios.SelectMany(s=>s.Runes.Keys) ?? [])
             .DistinctBy(r=>r.DofusDbId).OrderBy(r=>r.Name).ToArray();
     private static string MissingCrush(ProfitabilityOverlaySnapshot value)=>value.ActualRollUnavailable
-        ? "Jet réel non reçu" : value.Crushing?.Coefficient is null ? "Coefficient non relevé" : "Prix de rune manquant";
+        ? "Jet réel non reçu" : "Prix de rune manquant";
     private static string? MissingProfit(ProfitabilityOverlaySnapshot value,OverlayRoute route,Characteristic? focus)
     {
         if(value.Gain(route,focus) is not null)return null;
@@ -292,6 +297,6 @@
     {var t=deadline-DateTime.UtcNow;return t<=TimeSpan.Zero?"Maintenant":t.TotalHours>=1?$"{(int)t.TotalHours} h {t.Minutes:00}":$"{t.Minutes} min {t.Seconds:00} s";}
     private static string Number(double? value)=>value is { } v?v.ToString(Math.Abs(v-Math.Round(v))<.000001?"N0":"N2"):"—";
     private static string Tone(double? value)=>value is >=0?"positive":value<0?"negative":"muted";
-    private static string Icon(WorkspaceOverlayKind kind)=>kind switch{WorkspaceOverlayKind.Profitability=>"bi-graph-up-arrow",WorkspaceOverlayKind.Crush=>"bi-hammer",WorkspaceOverlayKind.Forgemaging=>"bi-tools",WorkspaceOverlayKind.Breeding=>"bi-egg",WorkspaceOverlayKind.Pets=>"bi-heart",WorkspaceOverlayKind.Runes=>"bi-hexagon",_=>"bi-list-check"};
+    private static string Icon(WorkspaceOverlayKind kind)=>kind switch{WorkspaceOverlayKind.Profitability=>"bi-graph-up-arrow",WorkspaceOverlayKind.Crush=>"bi-hammer",WorkspaceOverlayKind.Forgemaging=>"bi-tools",WorkspaceOverlayKind.Breeding=>"bi-egg",WorkspaceOverlayKind.Pets=>"bi-heart",WorkspaceOverlayKind.Foods=>"bi-basket",WorkspaceOverlayKind.Runes=>"bi-hexagon",_=>"bi-list-check"};
     public void Dispose(){_disposed=true;Data.Changed-=Changed;Host.Changed-=Changed;_motion?.Dispose();}
 }

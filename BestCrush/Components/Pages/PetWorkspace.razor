@@ -33,13 +33,19 @@ else if (_report is null && _loading)
             <i class="bi bi-shop" aria-hidden="true"></i> @(report.AnalysisComplete ? $"{report.QuotedFoods} / {report.FoodCount}" : "—")
         </span>
         @if (!report.ProfessionsKnown) { <StatusIcon Icon="tools" Tooltip="Niveaux de métier à synchroniser." CssClass="text-warning" /> }
-        @if (!report.RecipesKnown) { <StatusIcon Icon="exclamation-triangle" Tooltip="Recettes indisponibles. Comparaison limitée aux stocks et aux achats." CssClass="text-warning" /> }
+        @if (!report.RecipesKnown) { <StatusIcon Icon="exclamation-triangle" Tooltip="Recettes indisponibles. Comparaison limitée aux achats." CssClass="text-warning" /> }
         @if (_loading) { <span role="status" class="spinner-border spinner-border-sm" aria-label="Calcul en cours"></span> }
     </div>
-    <PetFoodSelector PriceTooltip="@(report.BestFoodValue is {} foodValue ? report.FoodPriceTooltip(foodValue.Food.Id) : null)" Value="report.BestFoodValue" Loading="_loading" ContextKey="@($"{ServerName}:{TargetWindow}")"
-        UseStocks="FoodPreferences.Selection.UseStocks" SkippedCount="FoodPreferences.Selection.Skipped.Count"
+    <div class="pet-food-overview">
+    <div class="pet-food-settings">
+    <PetFoodSelector Stock="report.Stock" PriceTooltip="@(report.BestFoodValue is {} foodValue ? report.FoodPriceTooltip(foodValue.Food.Id) : null)" Value="report.BestFoodValue" Loading="_loading" ContextKey="@($"{ServerName}:{TargetWindow}")"
+        UseStocks="FoodPreferences.Selection.UseStocks" SkippedCount="FoodPreferences.Selection.ChoiceDepth"
         UseStocksChanged="FoodPreferences.SetUseStocks" NextRequested="FoodPreferences.Skip"
         PreviousRequested="FoodPreferences.Previous" ResetRequested="FoodPreferences.Reset" />
+    <div class="d-flex gap-3 align-items-center"><PetFoodBudget /><button type="button" class="btn btn-link btn-sm" @onclick="OpenFoodData" title="Données · Nourriture familiers"><i class="bi bi-database"></i> Nourriture familiers</button></div>
+    </div>
+    <details class="pet-food-ranking" open><summary>Nourritures</summary><PetFoodMarketTable Server="@ServerName" /></details>
+    </div>
     <nav class="pet-tabs" aria-label="Familiers">
         <button type="button" class="@(!_actions ? "is-selected" : "")" aria-current="@(!_actions ? "page" : null)" @onclick="() => _actions = false"><i class="bi bi-heart" aria-hidden="true"></i> Mes familiers <small>@report.Owned.Count</small></button>
         <button type="button" class="@(_actions ? "is-selected" : "")" aria-current="@(_actions ? "page" : null)" @onclick="() => _actions = true"><i class="bi bi-list-check" aria-hidden="true"></i> À faire</button>
@@ -50,7 +56,7 @@ else if (_report is null && _loading)
         <h2 class="h5">Mes familiers (@report.Owned.Count)</h2>
         @foreach (var pet in report.Owned.Where(Matches))
         {
-            <PetOpportunityRow @key="(pet.Owned!.Container,pet.Owned.Uid)" Assessment="TrackedAssessment(pet)" Report="report" TargetWindow="TargetWindow" Progress="@GoalFor(pet)?.Percent" Analyzing="@(!report.OwnedAnalysisComplete && _loading)" NextFoodRequested="FoodPreferences.Skip" PreviousFoodRequested="FoodPreferences.Previous" ResetFoodsRequested="FoodPreferences.Reset" CanChoosePrevious="@(FoodPreferences.Selection.Skipped.Count>0)" />
+            <PetOpportunityRow @key="(pet.Owned!.Container,pet.Owned.Uid)" Assessment="TrackedAssessment(pet)" Report="report" TargetWindow="TargetWindow" Progress="@GoalFor(pet)?.Percent" Analyzing="@(!report.OwnedAnalysisComplete && _loading)" NextFoodRequested="FoodPreferences.Skip" PreviousFoodRequested="FoodPreferences.Previous" ResetFoodsRequested="FoodPreferences.Reset" CanChoosePrevious="@(FoodPreferences.Selection.ChoiceDepth>0)" />
         }
     </section>
     <PetPreparationLists Checks="report.OwnedChecks" TargetWindow="TargetWindow" />
@@ -65,10 +71,6 @@ else if (_report is null && _loading)
             { <div class="d-flex gap-3 mb-2"><strong>@goal.Name</strong><span>Niv. @goal.TargetLevel</span><StatusIcon Icon="arrow-counterclockwise" Tooltip="Invendu. Récupère le familier en banque, puis relève les offres avant de le remettre en vente." CssClass="text-warning" /></div> }
         </section>
     }
-    <label class="d-flex align-items-center gap-2 mb-3">Budget (K)
-        <input type="number" min="0" step="1" class="form-control form-control-sm" style="width:10rem" value="@report.BudgetKamas" placeholder="À renseigner" @onchange="ChangeBudget" aria-label="Budget d’achat des familiers" />
-        <StatusIcon Tooltip="Capital disponible pour acheter et nourrir les familiers. Les quantités conseillées tiennent aussi compte du marché et des stocks relevés ; recalcul après chaque consommation." />
-    </label>
     @if (_journal?.Goals.Values.Where(g => g.PendingListings.Count > 0).ToArray() is { Length: > 0 } pending)
     {
         <section class="mb-4" aria-label="Familiers en vente"><h2 class="h5">En vente (@pending.Sum(g => g.PendingListings.Count))</h2>
@@ -80,7 +82,7 @@ else if (_report is null && _loading)
         <h2 class="h5">Acheter et monter (@PurchaseChoices.Count)</h2>
         @foreach (var pet in PurchaseChoices.Where(Matches))
         {
-            <PetOpportunityRow @key="pet.Species.Id" Assessment="TrackedAssessment(pet)" Report="report" TargetWindow="TargetWindow" Progress="@GoalFor(pet)?.Percent" NextFoodRequested="FoodPreferences.Skip" PreviousFoodRequested="FoodPreferences.Previous" ResetFoodsRequested="FoodPreferences.Reset" CanChoosePrevious="@(FoodPreferences.Selection.Skipped.Count>0)" />
+            <PetOpportunityRow @key="pet.Species.Id" Assessment="TrackedAssessment(pet)" Report="report" TargetWindow="TargetWindow" Progress="@GoalFor(pet)?.Percent" NextFoodRequested="FoodPreferences.Skip" PreviousFoodRequested="FoodPreferences.Previous" ResetFoodsRequested="FoodPreferences.Reset" CanChoosePrevious="@(FoodPreferences.Selection.ChoiceDepth>0)" />
         }
     </section>
     }
@@ -98,7 +100,8 @@ else if (_report is null && _loading)
     private PetObjectiveJournal? _journal;
     private string? _progressScope;
     private bool _actions;
-    private void ChangeBudget(ChangeEventArgs args) => Settings.ProductionBudgetKamas = long.TryParse(args.Value?.ToString(), out long value) ? Math.Max(0, value) : 0;
+    [CascadingParameter] public WorkspaceNavigation? Workspace {get;set;}
+    private void OpenFoodData(){Workspace?.SelectDataTab(WorkspaceDataTab.PetFood);Workspace?.OpenData();}
     private IReadOnlyList<PetAssessment> PurchaseChoices => _report?.Purchases ?? [];
     private PetObjectiveProgress? GoalFor(PetAssessment pet) => _journal?.Goals.Values.FirstOrDefault(g =>
         pet.Owned is { } owned ? g.Uid == owned.Uid && g.ItemId == pet.Species.Id :

@@ -38,7 +38,7 @@
             @foreach (var missing in row.MissingData) { <div class="small text-danger">@missing</div> }
             @if (row.Evidence.Coefficient is { } coefficient)
             {
-                <p class="small">Coefficient @coefficient.CoefficientPercent.ToString("N2") % · @coefficient.Source · @coefficient.ObservedAtUtc.ToLocalTime().ToString("g")</p>
+                <p class="small">Coefficient <CoefficientValue ItemName="@row.Plan.Product.Name" Value="coefficient.CoefficientPercent" Source="coefficient.Source" ObservedAtUtc="coefficient.ObservedAtUtc" /></p>
             }
             @foreach (var observation in row.Evidence.Prices.OrderBy(x=>x.ObservedAtUtc))
             {

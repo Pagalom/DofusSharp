@@ -123,10 +123,10 @@ public sealed class OwnedForgemagingEquipmentTest
             var result = Assert.Single(owned, row => row.Key == key);
             Assert.Null(Assert.Single(owned, row => row.Key != key).Gain);
             Assert.Equal("bank", result.Container);
-            Assert.Equal(288, result.Crushing!.Current!.Value);
-            Assert.Equal(558, result.Crushing.Target!.Value);
+            Assert.Equal(313.60, result.Crushing!.Current!.Value, 2);
+            Assert.Equal(607.60, result.Crushing.Target!.Value, 2);
             Assert.Equal(100, result.AcquisitionCost);
-            Assert.Equal(418, result.Gain);
+            Assert.Equal(467.60, result.Gain!.Value, 2);
 
             var gone = source with { Containers = [inventory with { Items = [untracked] }, bank with { Stale = true }] };
             var otherCopy = Assert.Single(await ForgemagedEquipmentStock.LoadAsync(gone, "A", store, data, null, coefficients, null, true, default));
@@ -222,14 +222,14 @@ public sealed class OwnedForgemagingEquipmentTest
         var acquisition = new EquipmentAcquisition(EquipmentAcquisitionKind.Purchase, 100, now);
         var changed = ForgemagedEquipmentStock.Project("recording", item, "inventory", 1, now.AddMinutes(1), Roll(25), session, market, coefficient, acquisition);
         Assert.True(changed.UnobservedChanges);
-        Assert.Equal(770, changed.Crushing!.Target!.Value);
+        Assert.Equal(830.06, changed.Crushing!.Target!.Value, 2);
         Assert.Null(changed.Gain);
 
         session.Attempts[0].Rune = session.Attempts[0].Rune with { UnitPrice = null };
         var unpriced = ForgemagedEquipmentStock.Project("recording", item, "inventory", 1, now, Roll(20), session, market, coefficient, acquisition);
         Assert.Null(unpriced.Gain);
         Assert.Equal(2, unpriced.UnpricedRunes);
-        Assert.Equal(620, unpriced.Crushing!.Target!.Value);
+        Assert.Equal(668.36, unpriced.Crushing!.Target!.Value, 2);
     }
 
     [Fact]
@@ -259,13 +259,13 @@ public sealed class OwnedForgemagingEquipmentTest
         var row = ForgemagedEquipmentStock.Project("craft", item, "inventory", 1, now, Roll(10), null, market, context, craftOrigin, craft);
         Assert.Empty(row.Attempts);
         Assert.Equal(1620, row.AcquisitionCost);
-        Assert.Equal(1580, row.Gain);
+        Assert.Equal(1547.36, row.Gain!.Value, 2);
         Assert.Null(row.Crushing!.Current);
         var standardRunes = new CrushService(database).GetCrushResult(
             new Dictionary<Characteristic, double> { [Characteristic.Strength] = 10 }, 100, coefficient: 2);
         var prices = new MarketPriceService(db, new PricePriority());
         var standardRevenue = standardRunes.Sum(rune => prices.CalculateValue(rune.Key.DofusDbId, rune.Value, market.ResalePrices)!.Value.Value);
-        Assert.Equal(standardRevenue, row.Crushing.Target!.Value);
+        Assert.Equal(standardRevenue * 0.98, row.Crushing.Target!.Value, 6);
 
         var unknown = ForgemagedEquipmentStock.Project("unknown", item, "inventory", 1, now, Roll(10), null, market, context);
         Assert.Null(unknown.AcquisitionCost);

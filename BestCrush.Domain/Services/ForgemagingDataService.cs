@@ -19,7 +19,7 @@ public sealed record CrushingItemMarket(ForgemagingRuneMarket Runes, Forgemaging
     MarketPriceObservation? Purchase, double? SuggestedSale);
 
 public sealed class ForgemagingDataService(BestCrushDbContext context, MarketPriceService prices,
-    CoefficientService? coefficients = null, IBestCrushSettingsProvider? settings = null)
+    CoefficientService? coefficients = null)
 {
     private static readonly EquipmentType[] ExcludedTypes = [EquipmentType.Pet, EquipmentType.Petsmount, EquipmentType.Mount, EquipmentType.Trophy];
 
@@ -60,16 +60,12 @@ public sealed class ForgemagingDataService(BestCrushDbContext context, MarketPri
             Lines = item.Characteristics.OrderBy(c => c.Characteristic).Select(c => new ForgemagingLine {
                 Characteristic = c.Characteristic, Minimum = Math.Min(c.From, c.To), Maximum = Math.Max(c.From, c.To),
                 Target = Math.Max(c.From, c.To) }).ToList() };
-        var coefficient = coefficients is null ? null : await coefficients.GetLatestObservationAsync(id, server, token);
-        var resalePrices = runes.ResalePrices.Values.Any(quote => quote.Source != MarketPriceSource.InGameAutomatic)
-            ? await prices.GetLatestObservationsForServerAsync(MarketObjectType.Rune, server, token,
-                excludeUnavailableLots: true, source: MarketPriceSource.InGameAutomatic)
-            : runes.ResalePrices;
+        var coefficient = CrushingCoefficient.Resolve(coefficients is null ? null : await coefficients.GetLatestObservationAsync(id, server, token),id,server);
         return new(session, runes.Runes)
         {
             EquipmentIconId = item.DofusDbIconId,
-            Crushing = new(coefficient?.CoefficientPercent, coefficient?.ObservedAtUtc, settings?.CrushValueMultiplier ?? 1)
-                { ResalePrices = resalePrices }
+            Crushing = new(coefficient?.CoefficientPercent, coefficient?.ObservedAtUtc)
+                { Source = coefficient?.Source, ResalePrices = runes.ResalePrices }
         };
     }
 
@@ -87,12 +83,11 @@ public sealed class ForgemagingDataService(BestCrushDbContext context, MarketPri
 
     public async Task<CrushingItemMarket> GetCrushingItemMarketAsync(long id, string server, CancellationToken token)
     {
-        var runes = await GetRuneMarketAsync(server, token, gameOnly: true);
-        var coefficient = coefficients is null ? null : await coefficients.GetLatestObservationAsync(id, server, token);
+        var runes = await GetRuneMarketAsync(server, token);
+        var coefficient = CrushingCoefficient.Resolve(coefficients is null ? null : await coefficients.GetLatestObservationAsync(id, server, token),id,server);
         var quotes = await prices.GetLatestObservationsForServerAsync(MarketObjectType.Equipment, server, token, excludeUnavailableLots: true);
         var purchase = quotes.GetValueOrDefault((id, 1));
-        var crush = new ForgemagingCrushContext(coefficient?.CoefficientPercent, coefficient?.ObservedAtUtc,
-            settings?.CrushValueMultiplier ?? 1) { ResalePrices = runes.ResalePrices };
+        var crush = new ForgemagingCrushContext(coefficient?.CoefficientPercent, coefficient?.ObservedAtUtc) { Source = coefficient?.Source, ResalePrices = runes.ResalePrices };
         return new(runes, crush, purchase, purchase is { Price: > 0 } ? MarketPriceService.ResaleLotPrice(purchase.Price) : null);
     }
 

@@ -127,3 +127,4 @@ h1:focus {
     color: #6c757d;
     background-color: #e6e3db;
 }
+.food-lot-tooltip .tooltip-inner{max-width:360px;text-align:left;padding:7px 9px}.food-lot-tip>div{display:grid;grid-template-columns:auto auto auto;gap:12px;font-size:11px;white-space:nowrap;padding:2px 0}.food-lot-tip>div>span:not(:first-child){text-align:right}.food-lot-tip>div:first-child{color:#e4c27a;border-bottom:1px solid #526663}

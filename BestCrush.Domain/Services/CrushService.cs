@@ -1,4 +1,4 @@
-﻿using BestCrush.Domain.Models;
+using BestCrush.Domain.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace BestCrush.Domain.Services;
@@ -77,6 +77,7 @@ public class CrushService(
             int itemLevel,
             double coefficient)
     {
+        if (focus == Characteristic.Hunting) return new Dictionary<Rune, double>();
         using BestCrushDbContext context =
             dbContextFactory
                 .CreateDbContext();

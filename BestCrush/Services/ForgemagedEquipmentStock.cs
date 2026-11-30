@@ -82,16 +82,15 @@ internal static class ForgemagedEquipmentStock
         var craftedIds = instances.Where(row => acquisitions.GetValueOrDefault(row.Key)?.Kind == EquipmentAcquisitionKind.Craft)
             .Select(row => row.ItemId).Distinct().ToArray();
         var craftCosts = craftedIds.Length > 0 ? await data.GetEquipmentCraftCostsAsync(server, craftedIds, token) : [];
-        var market = crushing ? await data.GetRuneMarketAsync(server, token, gameOnly: true) : null;
+        var market = crushing ? await data.GetRuneMarketAsync(server, token) : null;
         var observations = crushing && coefficients is not null
             ? await coefficients.GetLatestObservationsForServerAsync(server, token) : [];
-        var multiplier = settings?.CrushValueMultiplier ?? 1;
         var rows = new List<OwnedForgemagingEquipment>();
         foreach (var row in stock)
         {
             var item = equipment[(long)row.Item.ItemId];
-            var coefficient = observations.GetValueOrDefault(item.DofusDbId);
-            var context = new ForgemagingCrushContext(coefficient?.CoefficientPercent, coefficient?.ObservedAtUtc, multiplier);
+            var coefficient = CrushingCoefficient.Resolve(observations.GetValueOrDefault(item.DofusDbId),item.DofusDbId,server);
+            var context = new ForgemagingCrushContext(coefficient.CoefficientPercent, coefficient.ObservedAtUtc){Source=coefficient.Source};
             var roll = ReadStockRoll(item, row.Item, effects);
             rows.Add(Project(row.Key, item, row.Container.Container, row.Item.Quantity, row.Container.UpdatedUtc,
                 roll, sessions.GetValueOrDefault(row.Key), market, context,
@@ -159,7 +158,7 @@ internal static class ForgemagedEquipmentStock
             (acquisition?.Kind != EquipmentAcquisitionKind.Craft || (craft is { IsComplete: true } &&
                 craft.Resources.All(line => line.Purchase?.Freshness == DataFreshness.Fresh)));
         return new(key, item, container, quantity, roll, fromWorkshop, attempts, comparison, gain,
-            context.CoefficientPercent is > 0, fresh, knownCost, unpriced, unobservedChanges)
+            CrushingCoefficient.Percent(context.CoefficientPercent,context.Source)>0, fresh, knownCost, unpriced, unobservedChanges)
         {
             HasOver = hasOver, HasExo = hasExo,
             Acquisition = acquisition, AcquisitionCost = acquisitionCost

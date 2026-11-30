@@ -3,13 +3,13 @@
 <div class="price-list">
     @foreach(var line in Lines)
     {
-        <button class="price-row" disabled="@line.IsStatistic" title="@line.Detail" @onclick="()=>CopyRequested.InvokeAsync(new[]{line.Name}.AsEnumerable())">
+        <button class="price-row" disabled="@line.IsStatistic" title="@(line.IsStatistic?line.Detail:null)" @onclick="()=>CopyRequested.InvokeAsync(new[]{line.Name}.AsEnumerable())">
             <span class="line-name">
                 @if(line.IsStatistic && line.Stat is { } stat)
                 {<span class="owned-roll-stat @(line.Detail=="Over"?"over":line.Detail=="Exo"?"exotic":null)"><BestCrush.Components.Pure.ForgemagingStat Stat="stat" Value="@((int?)line.Quantity)" /></span>}
                 else
                 {
-                    @if(line.ItemId is not null || line.Total is not null || line.Unit is not null || line.Warning){<MarketFreshnessIcon Freshness="@(line.CurrentFreshness??DataFreshness.Stale)" />}
+                    @if(line.ItemId is not null || line.Total is not null || line.Unit is not null || line.Warning){<MarketFreshnessIcon Freshness="@(line.CurrentFreshness??DataFreshness.Stale)" LabelOverride="@line.ObservationLabel" IsDofocus="line.IsDofocus" IsUnknown="line.IsUnknownCoefficient" />}
                     <span class="name">@line.Name</span>
                     @if(line.Quantity is { } quantity){<small class="quantity">@(line.IsStatistic?"":"× ")@quantity.ToString("#,##0.##")</small>}
                 }
@@ -18,7 +18,7 @@
             @if(!line.IsStatistic)
             {
                 <span class="line-price">
-                    @if(line.DisplayValue is { } display){<strong>@display</strong>}
+                    @if(line.DisplayValue is { } display){<MarketFreshnessIcon LabelOverride="@line.ObservationLabel" IsDofocus="line.IsDofocus" IsUnknown="line.IsUnknownCoefficient"><strong>@display</strong></MarketFreshnessIcon>}
                     else if(line.Total is not null || line.Warning){<strong>@Money(line.Total)</strong>}
                     @if(line.Unit is { } unit){<small>(@unit.ToString("N2") K/u)</small>}
                 </span>

@@ -30,6 +30,9 @@ public sealed class EquipmentJobFilterCatalog
 
     public bool ContainsJob(long job) => _items.ContainsKey(job);
     public bool Matches(Equipment item, long job) => _items.TryGetValue(job, out var ids) && ids.Contains(item.DofusDbId);
+    public bool MatchesAny(Equipment item, IReadOnlyCollection<long> jobs) => jobs.Count == 0 || jobs.Any(job => Matches(item, job));
+    public IReadOnlyCollection<EquipmentType> TypesForJobs(IReadOnlyCollection<long> jobs) => jobs.Count == 0
+        ? EquipmentTypesFilter.SupportedTypes : jobs.SelectMany(job => TypesFor(job)).Distinct().OrderBy(type => type.ToDisplayName()).ToArray();
     public IReadOnlyCollection<EquipmentType> TypesFor(long? job) => job is null ? EquipmentTypesFilter.SupportedTypes :
         _types.GetValueOrDefault(job.Value) ?? Array.Empty<EquipmentType>();
 }

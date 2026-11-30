@@ -2,6 +2,7 @@
 @using BestCrush.Models
 @using BestCrush.Services
 @inject OverlayWorkspaceService Data
+@implements IDisposable
 
 <section class="profit-search" aria-label="Recherche globale d’équipements">
     <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
@@ -16,7 +17,7 @@
                 <div class="filter-heading"><span>Filtres</span><button type="button" title="Réinitialiser les filtres" aria-label="Réinitialiser les filtres" @onclick="ResetFilters"><i class="bi bi-arrow-counterclockwise"></i></button></div>
                 <fieldset><legend>Métiers</legend><div class="icon-choices">
                     @foreach(var job in Search.Jobs?.Jobs ?? [])
-                    {<button type="button" class="@(Search.JobId==job.Id ? "selected" : null)" title="@job.Name" aria-label="@job.Name" aria-pressed="@((Search.JobId==job.Id).ToString().ToLowerInvariant())" @onclick="()=>SelectJob(job.Id)"><img src="@(DofusLocalArtwork.ProfessionIcon(job.Name) ?? $"img/dofus/jobs/{job.Id}.png")" onerror="@($"this.onerror=null;this.src='{ProfessionFallback(job.Id)}';")" alt="" /></button>}
+                    {<button type="button" class="@(Search.JobIds.Contains(job.Id) ? "selected" : null)" title="@job.Name" aria-label="@job.Name" aria-pressed="@((Search.JobIds.Contains(job.Id)).ToString().ToLowerInvariant())" @onclick="()=>SelectJob(job.Id)"><img src="@(DofusLocalArtwork.ProfessionIcon(job.Name) ?? $"img/dofus/jobs/{job.Id}.png")" onerror="@($"this.onerror=null;this.src='{ProfessionFallback(job.Id)}';")" alt="" /></button>}
                 </div>
                 @if(_preparing){<small role="status">Chargement…</small>}
                 @if(Search.JobsError is {} jobsError){<button type="button" class="retry" @onclick="PrepareFiltersAsync">@jobsError · Réessayer</button>}
@@ -72,8 +73,14 @@
     private OverlayEquipmentSearchState Search=>Data.EquipmentSearch;
     private static string ProfessionFallback(long id)=>id switch{16=>"img/ring.svg",15=>"img/boots.svg",27=>"img/hat.svg",11=>"img/sword.svg",13=>"img/staff.svg",60=>"img/shield.svg",_=>"img/tool.svg"};
     private string _runeSearch="";
-    private bool _preparing,_submitting;
-    private IReadOnlyCollection<EquipmentType> AvailableTypes => Search.Jobs?.TypesFor(Search.JobId) ?? EquipmentTypesFilter.SupportedTypes;
+    private bool _preparing,_submitting,_disposed;
+    protected override void OnInitialized()=>Data.Changed+=DataChanged;
+    private void DataChanged()
+    {
+        if(!_disposed)_=InvokeAsync(()=>{if(!_disposed)StateHasChanged();});
+    }
+    public void Dispose(){_disposed=true;Data.Changed-=DataChanged;}
+    private IReadOnlyCollection<EquipmentType> AvailableTypes => Search.Jobs?.TypesForJobs(Search.JobIds) ?? EquipmentTypesFilter.SupportedTypes;
     private async Task ToggleFiltersAsync()
     {
         await SearchOpened.InvokeAsync(); Search.FiltersOpen=!Search.FiltersOpen;
@@ -86,7 +93,7 @@
     private async Task ShowMoreAsync()
     {Search.VisibleCount+=20;await Data.PrepareEquipmentIndicatorsAsync();}
     private void ToggleType(EquipmentType type){if(!Search.Types.Add(type))Search.Types.Remove(type);PublishFilters();}
-    private void SelectJob(long id){Search.JobId=Search.JobId==id?null:id;Search.Types.IntersectWith(AvailableTypes);PublishFilters();}
+    private void SelectJob(long id){if(!Search.JobIds.Add(id))Search.JobIds.Remove(id);Search.Types.IntersectWith(AvailableTypes);PublishFilters();}
     private void ToggleRune(long id){if(!Search.RuneIds.Add(id))Search.RuneIds.Remove(id);PublishFilters();}
     private void ResetFilters(){Search.ResetFilters();PublishFilters();}
     private void PublishFilters()=>Data.PublishEquipmentSearchFilters();

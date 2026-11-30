@@ -38,7 +38,7 @@ public sealed class StockOpportunityService : IDisposable
     private const int CacheLimit = 8;
 
     private sealed record ReportKey(LiveStockSource Source,string Server,int Quantity,string Origin,long Revision,
-        CrushYieldEstimationMode? Estimation,double? Discount,DataPriority? Priority);
+        CrushYieldEstimationMode? Estimation,DataPriority? Priority);
     private sealed record MarketKey(string Server,long Revision,bool IncludesCrushing,bool IncludesRunePrices,DataPriority? Priority);
 
     public StockOpportunityService(ItemsService items, EquipmentProfitabilityService profitability,
@@ -89,7 +89,7 @@ public sealed class StockOpportunityService : IDisposable
             long revision=Revision(normalizedServer,origin);
             var key=new ReportKey(source,normalizedServer,quantity,origin,revision,
                 origin=="craft" ? null : _settings?.CrushYieldEstimationMode,
-                origin=="craft" ? null : _settings?.CrushValueDiscountPercent,_priority?.Priority);
+                _priority?.Priority);
             if (useCache && !forceRefresh && _reports.TryGetValue(key,out var cached)) return cached;
             return await Task.Run(async()=>
             {

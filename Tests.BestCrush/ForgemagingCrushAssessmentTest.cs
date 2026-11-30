@@ -18,20 +18,20 @@ public sealed class ForgemagingCrushAssessmentTest
         };
 
     [Fact]
-    public void AnOverWithLessThanTenExpectedRunesUsesTheSingleResaleQuote()
+    public void AnOverUsesTheLowestUnitPriceEvenFromAnUnreachableBulkLot()
     {
         var session = Session();
         session.Level = 1;
         session.Lines[0].Current = 6;
         session.Lines[0].Target = 7;
         var context = Context((1, 1, 105), (1, 10, 930), (1, 1000, 79_998)) with
-            { CoefficientPercent = 128.02008, ValueMultiplier = .95 };
+            { CoefficientPercent = 128.02008 };
 
         var result = ForgemagingCrushAssessment.Compare(session, [Force()], context);
         Assert.True(result.IsComplete);
-        Assert.Equal(137.87, result.Current!.Value, 2);
-        Assert.Equal(139.76, result.Target!.Value, 2);
-        Assert.Equal(1.90, result.PreparationCeiling!.Value, 2);
+        Assert.Equal(109.40, result.Current!.Value, 2);
+        Assert.Equal(110.90, result.Target!.Value, 2);
+        Assert.Equal(1.51, result.PreparationCeiling!.Value, 2);
     }
 
     [Fact]
@@ -46,9 +46,9 @@ public sealed class ForgemagingCrushAssessmentTest
 
         Assert.NotNull(plan.Next);
         Assert.Equal(pa, plan.Next.Rune);
-        Assert.Equal(320, plan.Current!.Value);
-        Assert.Equal(410, plan.Next.OnCriticalSuccess.Value);
-        Assert.Equal(86, plan.Next.EstimatedNetGain, 2);
+        Assert.Equal(344.96, plan.Current!.Value, 2);
+        Assert.Equal(441.98, plan.Next.OnCriticalSuccess.Value, 2);
+        Assert.Equal(93.02, plan.Next.EstimatedNetGain, 2);
         Assert.True(plan.Next.CoveredBySink);
         Assert.Equal(100_001, session.Lines[0].Target);
         Assert.Equal(10, session.Lines[0].Current);
@@ -69,7 +69,7 @@ public sealed class ForgemagingCrushAssessmentTest
         Assert.Null(CrushingPreparationPlanner.Plan(session, [Force()], context).Next);
 
         session.Budget = null;
-        var incomplete = CrushingPreparationPlanner.Plan(session, [Force()], Context((1, 10, 80)));
+        var incomplete = CrushingPreparationPlanner.Plan(session, [Force()], Context());
         Assert.Null(incomplete.Next);
         Assert.Contains("données", incomplete.StopReason);
     }
@@ -79,11 +79,9 @@ public sealed class ForgemagingCrushAssessmentTest
     {
         var session = Session(); var context = Context((1, 1, 11));
         var result = ForgemagingCrushAssessment.Compare(session, [Force()], context);
-        Assert.True(result.IsComplete); Assert.Equal(320, result.Current!.Value); Assert.Equal(620, result.Target!.Value);
-        Assert.Equal(300, result.PreparationCeiling); Assert.Equal(10, session.Lines[0].Current);
+        Assert.True(result.IsComplete); Assert.Equal(344.96, result.Current!.Value, 2); Assert.Equal(668.36, result.Target!.Value, 2);
+        Assert.Equal(323.40, result.PreparationCeiling!.Value, 2); Assert.Equal(10, session.Lines[0].Current);
         Assert.Equal(50, session.Sink); Assert.Empty(session.Attempts);
-        var discounted = ForgemagingCrushAssessment.Compare(session, [Force()], context with { ValueMultiplier = .8 });
-        Assert.Equal(240, discounted.PreparationCeiling);
     }
 
     [Fact]
@@ -92,8 +90,8 @@ public sealed class ForgemagingCrushAssessmentTest
         var session = Session(); session.Lines[0].Current = 0; session.Lines[0].Target = 50;
         session.Lines.Add(new() { Characteristic = Characteristic.Ap, Current = 1, Target = 0, Minimum = 1, Maximum = 1 });
         var result = ForgemagingCrushAssessment.Compare(session, [Force(), new(2, "Rune Ga Pa", Characteristic.Ap, 1, 1000)], Context((1, 1, 11), (2, 1, 1001)));
-        Assert.Equal(3020, result.Current!.Value); Assert.Equal(1520, result.Target!.Value);
-        Assert.Equal(-1500, result.PreparationCeiling);
+        Assert.Equal(2962.56, result.Current!.Value, 2); Assert.Equal(1638.56, result.Target!.Value, 2);
+        Assert.Equal(-1324.00, result.PreparationCeiling!.Value, 2);
     }
 
     [Fact]
@@ -104,7 +102,7 @@ public sealed class ForgemagingCrushAssessmentTest
         var first = ForgemagingCrushAssessment.Compare(session, runes, Context((1, 1, 11)));
         session.Sink = 100;
         Assert.Equal(first, ForgemagingCrushAssessment.Compare(session, runes, Context((1, 1, 11))) with { Missing = first.Missing });
-        Assert.Equal(300, first.PreparationCeiling);
+        Assert.Equal(323.40, first.PreparationCeiling!.Value, 2);
     }
 
     [Fact]
@@ -112,7 +110,7 @@ public sealed class ForgemagingCrushAssessmentTest
     {
         var session = Session();
         Assert.Null(ForgemagingCrushAssessment.Compare(session, [Force()], null).PreparationCeiling);
-        Assert.Null(ForgemagingCrushAssessment.Compare(session, [Force()], Context((1, 10, 80))).PreparationCeiling);
+        Assert.Null(ForgemagingCrushAssessment.Compare(session, [Force()], Context()).PreparationCeiling);
         session.Lines[0].Current = null;
         Assert.Null(ForgemagingCrushAssessment.Compare(session, [Force()], Context((1, 1, 11))).Current);
     }
@@ -126,7 +124,7 @@ public sealed class ForgemagingCrushAssessmentTest
             [Force(), new(2, "Rune Sa", Characteristic.Wisdom, 1, null)], Context((1, 1, 11)));
         Assert.False(result.IsComplete); Assert.Null(result.PreparationCeiling);
         Assert.Equal(Characteristic.Strength, result.Current!.Focus);
-        Assert.Equal((16 + 46 / 2d) * 2 * 10, result.Current.Value);
+        Assert.Equal(840.84, result.Current.Value, 2);
         Assert.Contains(result.Missing, n => n.Contains("Rune Sa"));
     }
 }

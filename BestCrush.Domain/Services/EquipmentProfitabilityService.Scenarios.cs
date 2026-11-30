@@ -1,4 +1,4 @@
-﻿using BestCrush.Domain.Models;
+using BestCrush.Domain.Models;
 
 namespace BestCrush.Domain.Services;
 
@@ -33,8 +33,7 @@ public sealed partial class EquipmentProfitabilityService
                 value.Value);
 
         double adjustedRuneValue =
-            runeValue *
-            settingsProvider.CrushValueMultiplier;
+            runeValue * RuneSaleValuation.NetMultiplier;
 
         double targetRoi =
             Math.Max(
@@ -45,16 +44,6 @@ public sealed partial class EquipmentProfitabilityService
         double targetRoiPercent =
             targetRoi *
             100.0;
-
-        double discountPercent =
-            Math.Clamp(
-                (1.0 -
-                    settingsProvider
-                        .CrushValueMultiplier) *
-                100.0,
-                0.0,
-                100.0
-            );
 
         double? purchaseBenefit =
             itemCost is null
@@ -177,7 +166,7 @@ public sealed partial class EquipmentProfitabilityService
                 adjustedRuneValue,
 
             DiscountPercent =
-                discountPercent,
+                RuneSaleValuation.ListingTaxPercent,
 
             TargetRoiPercent =
                 targetRoiPercent,
@@ -432,8 +421,6 @@ public sealed partial class EquipmentProfitabilityService
                 value.Value.Value;
         }
 
-        return totalValue *
-            settingsProvider
-                .CrushValueMultiplier;
+        return totalValue * RuneSaleValuation.NetMultiplier;
     }
 }

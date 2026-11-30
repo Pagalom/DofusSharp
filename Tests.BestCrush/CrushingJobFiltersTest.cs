@@ -104,12 +104,18 @@ public sealed class CrushingJobFiltersTest
         Assert.Equal(Items.Select(x => x.DofusDbId), Filter(capture.Host.Model));
         async Task Job(long? id)
         {
-            await renderer.Dispatcher.InvokeAsync(() => capture.Job.SelectedValueChanged.InvokeAsync(id?.ToString() ?? ""));
+            await renderer.Dispatcher.InvokeAsync(() => capture.Job.SelectedValuesChanged.InvokeAsync(id is {} job ? new[] { job.ToString() } : Array.Empty<string>()));
             await renderer.Dispatcher.InvokeAsync(capture.Host.Render);
         }
         await Job(16);
         Assert.Equal(new[] { EquipmentType.Amulet, EquipmentType.Ring }, capture.Types.AvailableTypes.Order());
         Assert.Equal(new long[] { 100, 200 }, Filter(capture.Host.Model));
+        await renderer.Dispatcher.InvokeAsync(() => capture.Job.SelectedValuesChanged.InvokeAsync(new[] { "16", "27" }));
+        await renderer.Dispatcher.InvokeAsync(capture.Host.Render);
+        Assert.True(capture.Host.Model.CraftJobIds.SetEquals([16,27]));
+        Assert.Equal(new long[] { 100, 200, 300, 400 }, Filter(capture.Host.Model));
+        Assert.Equal(4,capture.Types.AvailableTypes.Count);
+        await Job(16);
         Assert.DoesNotContain("Tous du métier", System.Net.WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(root.ToHtmlString)));
         await renderer.Dispatcher.InvokeAsync(() => capture.Types.SelectedTypesChanged.InvokeAsync(new[] { EquipmentType.Ring }));
         Assert.Equal(new long[] { 200 }, Filter(capture.Host.Model));
@@ -180,7 +186,7 @@ public sealed class CrushingJobFiltersTest
     }
 
     [Fact]
-    public async Task DirectRuneChoicesKeepExactVariantsAndMatchModeAndRespectDisabledState()
+    public async Task DirectRuneChoicesExcludePaRaKeepHuntingAndRespectDisabledState()
     {
         var capture = new Capture(); var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<IComponentActivator>(capture);
@@ -192,19 +198,19 @@ public sealed class CrushingJobFiltersTest
             typeof(ComponentBase).GetMethod("StateHasChanged", Hidden)!.Invoke(capture.Form, null);
         });
         var normal = capture.Choices.Single(x => x.Label == "Sa");
-        var pa = capture.Choices.Single(x => x.Label == "Pa Sa");
-        Assert.Contains(capture.Choices, x => x.Label == "chasse");
+        var hunting = capture.Choices.Single(x => x.Label == "Chasse");
+        Assert.DoesNotContain(capture.Choices, x => x.Label == "Pa Sa");
         capture.Host.Model.RuneMatchMode = RuneFilterMatchMode.All;
         await renderer.Dispatcher.InvokeAsync(() => normal.Pressed.InvokeAsync());
-        await renderer.Dispatcher.InvokeAsync(() => pa.Pressed.InvokeAsync());
-        Assert.Equal(new long[] { 1, 2 }, capture.Host.Model.RuneFilters.Select(x => x.DofusDbId));
-        Assert.Equal(new[] { "Rune Sa", "Rune Pa Sa" }, capture.Host.Model.RuneFilters.Select(x => x.RuneName));
+        await renderer.Dispatcher.InvokeAsync(() => hunting.Pressed.InvokeAsync());
+        Assert.Equal(new long[] { 1, 3 }, capture.Host.Model.RuneFilters.Select(x => x.DofusDbId));
+        Assert.Equal(new[] { "Rune Sa", "Rune de Chasse" }, capture.Host.Model.RuneFilters.Select(x => x.RuneName));
         Assert.Equal(RuneFilterMatchMode.All, capture.Host.Model.RuneMatchMode);
         await renderer.Dispatcher.InvokeAsync(() => normal.Pressed.InvokeAsync());
-        Assert.Equal(2, Assert.Single(capture.Host.Model.RuneFilters).DofusDbId);
+        Assert.Equal(3, Assert.Single(capture.Host.Model.RuneFilters).DofusDbId);
         await renderer.Dispatcher.InvokeAsync(() => { capture.Host.Disabled = true; capture.Host.Render(); });
-        await renderer.Dispatcher.InvokeAsync(() => pa.Pressed.InvokeAsync());
-        Assert.Equal(2, Assert.Single(capture.Host.Model.RuneFilters).DofusDbId);
+        await renderer.Dispatcher.InvokeAsync(() => hunting.Pressed.InvokeAsync());
+        Assert.Equal(3, Assert.Single(capture.Host.Model.RuneFilters).DofusDbId);
         string html = System.Net.WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
         Assert.DoesNotContain("Choisir une rune...", html);
         Assert.Contains("Runes à obtenir", html);

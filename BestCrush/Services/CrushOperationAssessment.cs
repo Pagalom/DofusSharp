@@ -59,7 +59,6 @@ internal static class CrushOperationAssessment
             { services.GetService<ILogger<CrushSessionService>>()?.LogDebug(error, "Crush effect catalogue unavailable"); }
         }
 
-        double multiplier = 1 - history.DiscountPercent / 100;
         var assessed = history.Equipments.Select((row, index) =>
         {
             var line = lines[index];
@@ -71,7 +70,7 @@ internal static class CrushOperationAssessment
             var roll = ResolveRoll(line, item, session, effects, history.StartedAtUtc);
             var comparison = Compare(line, item?.Level ?? session?.Level, roll,
                 session?.Attempts.Where(attempt => attempt.FromGame && attempt.AtUtc <= history.StartedAtUtc).ToArray() ?? [],
-                runeMarket, observations, resale, costs.GetValueOrDefault(line.EquipmentDofusDbId), multiplier);
+                runeMarket, observations, resale, costs.GetValueOrDefault(line.EquipmentDofusDbId));
             return row with { Comparison = comparison with { RecordedAcquisitionCost = paid } };
         }).ToArray();
         return history with { Equipments = assessed };
@@ -102,9 +101,9 @@ internal static class CrushOperationAssessment
     internal static CrushEquipmentComparison Compare(NetworkCrushResultLine line, int? level, IReadOnlyList<ForgemagingLine>? roll,
         IReadOnlyList<ForgemagingAttempt> attempts, IReadOnlyList<ForgemagingRune> market,
         IReadOnlyDictionary<(long DofusDbId, int Quantity), MarketPriceObservation> observations,
-        MarketPriceService resale, long? craftCost, double multiplier)
+        MarketPriceService resale, long? craftCost)
     {
-        var context = new ForgemagingCrushContext(line.CoefficientPercent, null, multiplier) { ResalePrices = observations };
+        var context = new ForgemagingCrushContext(line.CoefficientPercent, null) { ResalePrices = observations };
         var comparison = level is { } itemLevel && roll is not null
             ? ForgemagingCrushAssessment.CompareRolls(itemLevel, roll, roll, market, context, includeRuneQuantities: true) : null;
         var expected = comparison is { IsComplete: true } ? comparison.Target : null;
@@ -112,7 +111,7 @@ internal static class CrushOperationAssessment
         var obtained = line.Runes.GroupBy(rune => rune.DofusDbId).ToDictionary(g => g.Key, g => g.Sum(rune => rune.Quantity));
         var obtainedPrices = obtained.Select(rune => resale.CalculateValue(rune.Key, rune.Value, observations)).ToArray();
         double? obtainedValue = obtainedPrices.All(price => price.HasValue)
-            ? obtainedPrices.Sum(price => price!.Value.Value) * multiplier : null;
+            ? RuneSaleValuation.AfterListingTax(obtainedPrices.Sum(price => price!.Value.Value)) : null;
         var names = market.ToDictionary(rune => rune.Id, rune => rune.Name);
         var rows = obtained.Keys.Union(expectedQuantities.Keys).Select(id => new CrushRuneComparison(
             names.GetValueOrDefault(id, $"Rune #{id}"), expected is null ? null : expectedQuantities.GetValueOrDefault(id),

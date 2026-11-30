@@ -1,0 +1,82 @@
+@using BestCrush.Services
+@using BestCrush.Domain.Models
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@inject PetFoodMarketService Market
+@inject BestCrushSettingsService Settings
+@inject FoodRankingPreferences Preferences
+@inject PetFoodPreferences FoodSelection
+@inject LiveStockService Stocks
+@inject CurrentDofusClientsState Clients
+@inject OverlayWindowsService Windows
+@implements IDisposable
+@{var selectedId=FoodSelection.Selection.Resolve(_rows)?.Food.Id;}
+
+<section class="food-table @(Overlay?"is-overlay":null)">
+    @if(Overlay){<PetFoodBudget />}
+    <header class="food-table-tools">
+        <input type="search" placeholder="Nourriture…" aria-label="Rechercher une nourriture" @bind="_search" @bind:event="oninput" @bind:after="Filter" />
+        @if(AllowHiding)
+        {
+            <button type="button" title="Afficher les nourritures masquées" disabled="@(_hidden.Count==0)" @onclick="()=>_showHidden=!_showHidden"><i class="bi bi-eye"></i></button>
+            <button type="button" title="Réinitialiser le classement" disabled="@(_hidden.Count==0)" @onclick="Reset"><i class="bi bi-arrow-counterclockwise"></i></button>
+        }
+    </header>
+    @if(_error is not null){<small class="warning" role="status">@_error</small>}
+    <div class="food-table-scroll">
+        <table><thead><tr><th>Aliment</th><th>XP/aliment</th>
+            @if(Show80){<th>nb lvl80</th><th>prix lvl80</th>}
+            @if(Overlay){<th>⤒ Plafond</th>}
+            <th>@(Settings.PetFoodShowPrice?"prix lvl100":"nb lvl100")</th>@if(!Overlay){<th>⤒ Plafond</th>}@if(AllowHiding){<th></th>}
+        </tr></thead><tbody>
+        <Virtualize Items="_visible" Context="row" ItemSize="38" SpacerElement="tr" OverscanCount="5">
+            <tr @key="row.Food.Id" class="@(row.OverBudget?"over-budget":null) @(row.Food.Id==selectedId?"is-selected":null)" @onclick="()=>SelectFood(row.Food.Id)">
+                <th scope="row"><span class="food-table-name"><StockItemArtwork Stock="Stock" ItemId="row.Food.Id"><TradeItemImage Name="@row.Food.Name" ItemId="row.Food.Id" IconId="row.Food.IconId" Size="20" /></StockItemArtwork><CopyTextButton Value="@row.Food.Name">@row.Food.Name</CopyTextButton></span></th>
+                <td>@row.Food.Experience.ToString("0.#####")</td>
+                @if(Show80){<td>@(row.Quantity80?.ToString("N0")??"—")</td><td>@Money(row.Cost80?.TotalCost)</td>}
+                @if(Overlay){<td><PetFoodCeiling Row="row" /></td>}
+                <td><PetFoodMetric Quantity="row.Quantity100" Cost="row.Cost100?.TotalCost" ShowLabel="false" /></td>
+                @if(!Overlay){<td><PetFoodCeiling Row="row" /></td>}
+                @if(AllowHiding){<td><button type="button" title="Masquer cet aliment" aria-label="@($"Masquer {row.Food.Name}")" @onclick="()=>Hide(row.Food.Id)" @onclick:stopPropagation="true"><i class="bi bi-eye-slash"></i></button></td>}
+            </tr>
+        </Virtualize>
+        </tbody></table>
+        @if(_showHidden)
+        {<div class="hidden-foods">@foreach(var row in _rows.Where(row=>_hidden.Contains(row.Food.Id))){<button type="button" @onclick="()=>Restore(row.Food.Id)">@row.Food.Name <i class="bi bi-eye"></i></button>}</div>}
+    </div>
+</section>
+@code {
+    [Parameter] public string? Server {get;set;}
+    [Parameter] public bool Show80 {get;set;}=true;
+    [Parameter] public bool Overlay {get;set;}
+    [Parameter] public bool AllowHiding {get;set;}
+    [Parameter] public bool IsActive {get;set;}=true;
+    private IReadOnlyList<PetFoodMarketRow> _rows=[];
+    private List<PetFoodMarketRow> _visible=[];
+    private IReadOnlySet<long> _hidden=new HashSet<long>();
+    private string _search="";
+    private string? _server,_error;
+    private bool _loading,_pending,_disposed,_showHidden,_wasActive;
+    private readonly CancellationTokenSource _stop=new();
+    private LiveStockSource? Stock=>Clients.SelectedClient is {} client && Stocks.ForWindow(client.Key) is {} stock &&
+        string.Equals(stock.ServerName,Server,StringComparison.OrdinalIgnoreCase)?stock:null;
+    protected override void OnInitialized(){Market.Changed+=Changed;Settings.PetFoodDisplayChanged+=DisplayChanged;Stocks.Changed+=DisplayChanged;FoodSelection.Changed+=DisplayChanged;}
+    protected override Task OnParametersSetAsync(){bool reload=_server!=Server||IsActive&&!_wasActive;_wasActive=IsActive;if(!IsActive||!reload)return Task.CompletedTask;_server=Server;_rows=[];_visible=[];return ReloadAsync();}
+    private void Changed(string? server){if(!_disposed&&IsActive&&(server is null||string.Equals(server,Server,StringComparison.OrdinalIgnoreCase)))_=InvokeAsync(ReloadAsync);}
+    private void DisplayChanged(){if(!_disposed)_=InvokeAsync(StateHasChanged);}
+    private async Task ReloadAsync()
+    {
+        if(_disposed || !IsActive || Server is null)return;
+        _pending=true;if(_loading)return;_loading=true;
+        try{do{_pending=false;var server=Server;var result=await Market.LoadAsync(server,_stop.Token);if(server==Server){_rows=result.Rows;Windows.RefreshFoodPopups(result);_error=null;Filter();}}while(_pending&&!_disposed);}
+        catch(OperationCanceledException)when(_stop.IsCancellationRequested){}
+        catch(Exception){_error="Nourritures indisponibles.";}
+        finally{_loading=false;if(!_disposed)StateHasChanged();}
+    }
+    private void Filter(){_hidden=AllowHiding?Preferences.Hidden(Server):new HashSet<long>();_visible=_rows.Where(row=>!_hidden.Contains(row.Food.Id)&&row.Food.Name.Contains(_search,StringComparison.CurrentCultureIgnoreCase)).ToList();}
+    private void Hide(long id){if(Server is {} server)Preferences.Hide(server,id);Filter();}
+    private void SelectFood(long id)=>FoodSelection.Select(id,_rows.Select(row=>row.Food.Id));
+    private void Restore(long id){if(Server is {} server)Preferences.Restore(server,id);Filter();}
+    private void Reset(){if(Server is {} server)Preferences.Reset(server);_showHidden=false;Filter();}
+    private static string Money(long? value)=>value is {} amount?$"{amount:N0} K":"—";
+    public void Dispose(){_disposed=true;Market.Changed-=Changed;Settings.PetFoodDisplayChanged-=DisplayChanged;Stocks.Changed-=DisplayChanged;FoodSelection.Changed-=DisplayChanged;_stop.Cancel();_stop.Dispose();}
+}

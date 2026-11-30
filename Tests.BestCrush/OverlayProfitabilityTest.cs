@@ -32,9 +32,9 @@ public sealed class OverlayProfitabilityTest
     {
         var first=Snapshot((null,100,true),(Characteristic.Strength,200,true));
         var choice=new OverlayProfitabilitySelection();choice.Reset(first,OverlayAcquisition.Craft);
-        choice.SelectFocus(null);choice.SelectRoute(OverlayRoute.PurchaseSale);
+        choice.SelectFocus(null);choice.SelectRoute(OverlayRoute.CraftSale);
         choice.Refresh(Snapshot((null,110,true),(Characteristic.Strength,400,true)));
-        Assert.Null(choice.Focus);Assert.True(choice.ManualFocus);Assert.Equal(OverlayRoute.PurchaseSale,choice.Route);
+        Assert.Null(choice.Focus);Assert.True(choice.ManualFocus);Assert.Equal(OverlayRoute.CraftSale,choice.Route);
         choice.Reset(first,OverlayAcquisition.Purchase);
         Assert.Equal(Characteristic.Strength,choice.Focus);Assert.Equal(OverlayRoute.PurchaseCrush,choice.Route);
     }

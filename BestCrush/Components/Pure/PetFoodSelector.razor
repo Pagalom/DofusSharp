@@ -5,16 +5,16 @@
         <div class="food-summary-heading"><span>@(SkippedCount==0 ? "Meilleure ressource à utiliser :" : "Ressource sélectionnée :")</span><i class="bi bi-hourglass-split @(Loading ? null : "is-idle")" aria-hidden="true" title="Calcul en cours"></i></div>
         <div class="food-summary-row @(Loading ? "is-loading" : null)" title="@PriceTooltip">
             <span class="food-artwork">
-                @if(_displayed is {} image){<TradeItemImage Name="@image.Food.Name" ItemId="image.Food.Id" IconId="image.Food.IconId" Tooltip="@PriceTooltip" Size="36" />}
+                @if(_displayed is {} image){<StockItemArtwork Stock="Stock" ItemId="image.Food.Id"><TradeItemImage Name="@image.Food.Name" ItemId="image.Food.Id" IconId="image.Food.IconId" Tooltip="@PriceTooltip" Size="36" /></StockItemArtwork>}
                 else{<i class="bi bi-box" aria-hidden="true"></i>}
             </span>
             <div class="food-description">
                 @if(_displayed is {} food)
                 {
                     <CopyTextButton Value="@food.Food.Name" Tooltip="@(PriceTooltip is null ? food.Food.Name : null)" Class="food-name">@food.Food.Name</CopyTextButton>
-                    <span class="food-unit-values">@food.ExperiencePerKama.ToString("0.#####") XP/K · @food.UnitPrice.ToString("N2") K/u</span>
+                    <span class="food-unit-values"><PetFoodMetric Quantity="food.MarketRow?.Quantity100" Cost="food.MarketRow?.Cost100?.TotalCost" /> · <PetFoodCeiling Row="food.MarketRow" /></span>
                 }
-                else{<strong class="food-placeholder">@(Loading ? "Calcul en cours…" : "—")</strong><span class="food-unit-values">— XP/K · — K/u</span>}
+                else{<strong class="food-placeholder">@(Loading ? "Calcul en cours…" : "—")</strong><span class="food-unit-values">nb lvl100 : — · ⤒ —</span>}
             </div>
             <span class="food-freshness">
                 @if(_displayed?.ObservedAtUtc is {} at){<i class="bi bi-clock-history @(PetDataFreshness.Price(at)==BestCrush.Domain.Models.DataFreshness.Stale ? "is-stale" : null)" title="@PetDataFreshness.PriceTooltip(at)"></i>}
@@ -26,6 +26,7 @@
 </section>
 @code {
     [Parameter] public PetFoodValue? Value {get;set;}
+    [Parameter] public LiveStockSource? Stock {get;set;}
     [Parameter] public string? PriceTooltip {get;set;}
     [Parameter] public bool Loading {get;set;}
     [Parameter] public string? ContextKey {get;set;}

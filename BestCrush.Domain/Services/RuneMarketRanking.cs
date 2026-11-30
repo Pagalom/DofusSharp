@@ -21,7 +21,11 @@ public static class RuneMarketRanking
     public static (int Lot, long Price)? Reference(long? price1, long? price10, long? price100, long? price1000)
     {
         (int Lot, long? Price)[] quotes = [(1, price1), (10, price10), (100, price100), (1000, price1000)];
-        return quotes.Where(quote => quote.Price is > 0).OrderBy(quote => quote.Price!.Value / (double)quote.Lot)
+        return quotes.Where(quote => quote.Price is > 0).OrderBy(quote => (decimal)quote.Price!.Value / quote.Lot)
             .Select(quote => ((int Lot, long Price)?)(quote.Lot, quote.Price!.Value)).FirstOrDefault();
     }
+
+    public static MarketPriceObservation? Reference(IEnumerable<MarketPriceObservation> observations) =>
+        observations.Where(quote => quote.Quantity is 1 or 10 or 100 or 1000 && quote.Price > 0 && !quote.IsCleared)
+            .OrderBy(quote => (decimal)quote.Price / quote.Quantity).ThenBy(quote => quote.Quantity).FirstOrDefault();
 }

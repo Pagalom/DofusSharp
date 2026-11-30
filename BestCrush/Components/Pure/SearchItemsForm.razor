@@ -1,5 +1,6 @@
 @using BestCrush.Domain.Models
 @using BestCrush.Models
+@using BestCrush.Domain.Services
 <div id="search-items-form">
     <div class="crushing-search-row">
         <div class="crushing-search"><ServiceSearch Value="@Model.SearchText" ValueChanged="ChangeSearchAsync" Placeholder="Filtrer les équipements par nom…" Label="Rechercher dans la liste des équipements" Disabled="Disabled" /></div>
@@ -8,7 +9,7 @@
     <ServiceFilters Count="ActiveCount" Reset="ResetAllAsync" Disabled="Disabled" Label="Filtres avancés"
                     Expanded="_advancedVisible" ExpandedChanged="value => _advancedVisible = value">
         <Chips>
-            @if (Model.CraftJobId is not null) { <FilterChip Label="@($"Métier : {JobOptions.FirstOrDefault(x => x.Value == Model.CraftJobId.ToString())?.Label}")" Removed="() => SelectJob(string.Empty)" Disabled="Disabled" /> }
+            @foreach (var jobId in Model.CraftJobIds.Order().ToArray()) { <FilterChip Label="@($"Métier : {JobOptions.FirstOrDefault(x => x.Value == jobId.ToString())?.Label}")" Removed="() => SelectJob(jobId.ToString())" Disabled="Disabled" /> }
             @foreach (var type in SelectedTypes) { <FilterChip Label="@type.ToDisplayName()" Removed="() => TypesChanged(SelectedTypes.Where(x => x != type).ToArray())" Disabled="Disabled" /> }
             @if (Model.LevelMin is { } min) { <FilterChip Label="@($"Niveau ≥ {min}")" Removed="() => ClearLevelBound(true)" Disabled="Disabled" /> }
             @if (Model.LevelMax is { } max) { <FilterChip Label="@($"Niveau ≤ {max}")" Removed="() => ClearLevelBound(false)" Disabled="Disabled" /> }
@@ -30,13 +31,13 @@
             <h3><i class="bi bi-box-seam" aria-hidden="true"></i>Équipements</h3>
     <div class="visual-equipment-fields">
         <div class="visual-equipment-field"><span class="d-block fw-semibold mb-1">Métier de fabrication</span>
-            <JobFilter Inline="true" Options="JobOptions" SelectedValue="@(Model.CraftJobId?.ToString() ?? "")"
-                SelectedValueChanged="SelectJob" Disabled="Disabled" DisclosureGroup="@_filterDisclosureGroup" />
+            <JobFilter Inline="true" Options="JobOptions" SelectedValues="@Model.CraftJobIds.Select(id=>id.ToString()).ToArray()"
+                SelectedValuesChanged="SelectJobs" Disabled="Disabled" DisclosureGroup="@_filterDisclosureGroup" />
         </div>
         <div class="visual-equipment-field"><span class="d-block fw-semibold mb-1">Types d’objet</span>
             <EquipmentTypeFilter Inline="true" AvailableTypes="AvailableTypes" SelectedTypes="SelectedTypes" SelectedTypesChanged="TypesChanged"
-                Disabled="Disabled" DisclosureGroup="@_filterDisclosureGroup" AllTypesLabel="@(Model.CraftJobId is null ? "Tous" : "Tous du métier")"
-                AllTypesDescription="@(Model.CraftJobId is null ? "Tous les types inclus" : "Tous les types du métier inclus")" />
+                Disabled="Disabled" DisclosureGroup="@_filterDisclosureGroup" AllTypesLabel="@(Model.CraftJobIds.Count == 0 ? "Tous" : "Tous des métiers")"
+                AllTypesDescription="@(Model.CraftJobIds.Count == 0 ? "Tous les types inclus" : "Tous les types des métiers inclus")" />
         </div>
     </div>
             <label class="d-block mb-3" style="max-width:360px">Niveau
@@ -169,8 +170,8 @@
     private async Task LevelBoundsChanged() { CheckLevelBounds(); await SearchChanged.InvokeAsync(); }
     private Task ClearLevelBound(bool minimum) { if(minimum)Model.LevelMin=null;else Model.LevelMax=null;return LevelBoundsChanged(); }
     private void ToggleProfessionLevels(ChangeEventArgs args) => Model.RespectJobLevels = CanUseProfessionLevels && args.Value is true;
-    private int ActiveCount => SelectedTypes.Count + Model.RuneFilters.Count +
-        new[] { Model.CraftJobId is not null, Model.LevelMin is not null, Model.LevelMax is not null,
+    private int ActiveCount => SelectedTypes.Count + Model.RuneFilters.Count + Model.CraftJobIds.Count +
+        new[] { Model.LevelMin is not null, Model.LevelMax is not null,
             !Model.OwnedOnly && Model.MinimumRoiPercent is not null, Model.MinimumBenefit is not null, Model.OwnedOnly,
             Model.CompleteDataOnly, Model.FreshDataOnly, Model.RequireCoefficient, Model.RespectJobLevels }.Count(x => x);
     private Task SetOwnedOnlyAsync(bool enabled)
@@ -187,28 +188,35 @@
     }
     private SearchItemsModel? _previousModel;
     private BestCrush.Services.EquipmentJobFilterCatalog? _previousCatalog;
-    private long? _previousJob;
+    private string? _previousJobs;
     private readonly string _filterDisclosureGroup = $"crushing-filters-{Guid.NewGuid():N}";
     private IReadOnlyList<JobFilter.Option> JobOptions => (JobCatalog?.Jobs ?? Array.Empty<BestCrush.Services.CraftingJob>())
         .Select(job => new JobFilter.Option(job.Id.ToString(), job.Name))
-        .Concat(Model.CraftJobId is { } selected && JobCatalog?.ContainsJob(selected) != true
-            ? new[] { new JobFilter.Option(selected.ToString(), $"Métier #{selected} · indisponible") } : Array.Empty<JobFilter.Option>()).ToArray();
+        .Concat(Model.CraftJobIds.Where(selected=>JobCatalog?.ContainsJob(selected) != true)
+            .Select(selected=>new JobFilter.Option(selected.ToString(), $"Métier #{selected} · indisponible"))).ToArray();
     private Task SelectJob(string value)
     {
         if (Disabled) return Task.CompletedTask;
-        Model.CraftJobId = long.TryParse(value, out long id) ? id : null;
+        if (long.TryParse(value, out long id)) { if (!Model.CraftJobIds.Add(id)) Model.CraftJobIds.Remove(id); } else Model.CraftJobIds.Clear();
         return JobChanged();
     }
-    private IReadOnlyCollection<EquipmentType> AvailableTypes => JobCatalog?.TypesFor(Model.CraftJobId) ??
-        (Model.CraftJobId is null ? EquipmentTypesFilter.SupportedTypes : Array.Empty<EquipmentType>());
+    private Task SelectJobs(IReadOnlyCollection<string> values)
+    {
+        if (Disabled) return Task.CompletedTask;
+        Model.CraftJobIds = values.Select(long.Parse).ToHashSet();
+        return JobChanged();
+    }
+    private IReadOnlyCollection<EquipmentType> AvailableTypes => JobCatalog?.TypesForJobs(Model.CraftJobIds) ??
+        (Model.CraftJobIds.Count == 0 ? EquipmentTypesFilter.SupportedTypes : Array.Empty<EquipmentType>());
     private IReadOnlyCollection<EquipmentType> SelectedTypes => Model.EquipmentType.GetSelectedTypes();
     protected override void OnParametersSet()
     {
         CheckLevelBounds();
-        if (_previousModel != Model || _previousCatalog != JobCatalog || _previousJob != Model.CraftJobId)
+        Model.RuneFilters.RemoveAll(r=>!CrushingFocusRules.IsFilterRune(r.RuneName));
+        if (_previousModel != Model || _previousCatalog != JobCatalog || _previousJobs != string.Join(",", Model.CraftJobIds.Order()))
         {
-            if (Model.CraftJobId is { } job && JobCatalog?.ContainsJob(job) == true) NormalizeJobTypes();
-            _previousModel = Model; _previousCatalog = JobCatalog; _previousJob = Model.CraftJobId;
+            NormalizeJobTypes();
+            _previousModel = Model; _previousCatalog = JobCatalog; _previousJobs = string.Join(",", Model.CraftJobIds.Order());
         }
     }
     private async Task JobChanged()
@@ -219,7 +227,7 @@
     }
     private void NormalizeJobTypes()
     {
-        if (Model.CraftJobId is { } job && JobCatalog?.ContainsJob(job) == true)
+        if (Model.CraftJobIds.Count > 0 && Model.CraftJobIds.All(job => JobCatalog?.ContainsJob(job) == true))
             Model.EquipmentType.SetSelectedTypes(SelectedTypes.Where(AvailableTypes.Contains));
     }
     private Task TypesChanged(IReadOnlyCollection<EquipmentType> types)
@@ -244,13 +252,13 @@
     private static readonly string[] RuneFamilies = ["Caractéristiques", "Dommages", "Résistances", "Toutes"];
     private static string RuneFamily(Rune rune) => rune.Characteristic.ToString().StartsWith("Damage", StringComparison.Ordinal) ? "Dommages" :
         rune.Characteristic.ToString().StartsWith("Resistance", StringComparison.Ordinal) ? "Résistances" : "Caractéristiques";
-    private IEnumerable<Rune> VisibleRunes => AvailableRunes.Where(rune =>
+    private IEnumerable<Rune> VisibleRunes => AvailableRunes.Where(rune => CrushingFocusRules.IsFilterRune(rune.Name) &&
         (string.IsNullOrWhiteSpace(_runeSearch) ? _runeFamily == "Toutes" || RuneFamily(rune) == _runeFamily :
             rune.Name.Contains(_runeSearch.Trim(), StringComparison.CurrentCultureIgnoreCase)))
         .OrderBy(rune => rune.Name, StringComparer.CurrentCultureIgnoreCase);
     private Task ToggleRuneFilter(Rune rune)
     {
-        if (Disabled) return Task.CompletedTask;
+        if (!CrushingFocusRules.IsFilterRune(rune.Name) || Disabled) return Task.CompletedTask;
         var existing = Model.RuneFilters.FirstOrDefault(x => x.DofusDbId == rune.DofusDbId);
         if (existing is not null) Model.RuneFilters.Remove(existing);
         else Model.RuneFilters.Add(new() { DofusDbId = rune.DofusDbId, Characteristic = rune.Characteristic, RuneName = rune.Name });

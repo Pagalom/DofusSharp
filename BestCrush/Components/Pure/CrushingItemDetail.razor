@@ -22,7 +22,7 @@
             </button>
         </div>
         <dl class="crush-sheet-numbers">
-            <div class="crush-sheet-coefficient"><dt>Coefficient</dt><dd>@Percent(_data?.Market.Context.CoefficientPercent)</dd></div>
+            <div class="crush-sheet-coefficient"><dt>Coefficient</dt><dd><CoefficientValue ItemName="@Equipment.Name" Value="_data?.Market.Context.CoefficientPercent" ObservedAtUtc="_data?.Market.Context.ObservedAtUtc" Source="_data?.Market.Context.Source" /></dd></div>
         </dl>
     </div>
     @if (_showCoefficient)
@@ -108,7 +108,7 @@
                                 }
                                 else { <span class="crush-dim">—</span> }
                             </td>
-                            <td>@Money(row.UnitPrice)</td>
+                            <td>@(row.UnitPrice is {} unitPrice ? $"{unitPrice:#,0.####} K" : "—")</td>
                             <td class="crush-count">@Quantity(row.StandardQuantity)</td>
                             <td>@Money(row.StandardValue)</td>
                             <td class="crush-count">@Quantity(row.FocusQuantity)</td>

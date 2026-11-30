@@ -1,0 +1,1 @@
+.food-budget{display:flex;align-items:center;gap:6px;font-size:11px;margin:6px 0}.food-budget input{width:108px;min-width:0;background:var(--surface,#14262c);color:#f4f3ed;border:1px solid var(--line,#526663);border-radius:4px;padding:4px 6px;font:inherit}.food-budget small{font-size:10px}

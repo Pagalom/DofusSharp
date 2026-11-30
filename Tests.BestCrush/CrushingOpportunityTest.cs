@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
 using BestCrush.Services;
@@ -21,7 +21,7 @@ public sealed class CrushingOpportunityTest
         public double CrushValueDiscountPercent=>10;
     }
     [Fact]
-    public async Task BatchUsesRuneLotsAndDiscountAndSkipsPartiallyPricedStrategies()
+    public async Task BatchUsesLowestRuneUnitPriceAfterListingTaxAndSkipsPartiallyPricedStrategies()
     {
         using TestDatabase database=new();using var db=database.CreateContext();
         db.Runes.AddRange(new Rune(10){Name="Rune Fo",Characteristic=Characteristic.Strength},
@@ -43,13 +43,13 @@ public sealed class CrushingOpportunityTest
             Coefficients=new(){{100,new(){DofusDbId=100,ServerName=Server,CoefficientPercent=100,Source=CoefficientSource.InGameAutomatic,ObservedAtUtc=ObservedAt}}}
         };
         var plan=new StockCraftPlanner(prices).Calculate(equipment,2,new Dictionary<long,BigInteger>{{1,6}},market);
-        var rows=await new CrushingOpportunityProvider(profitability,prices,settings).EvaluateAsync(new(Server,[plan],market),default);
+        var rows=await new CrushingOpportunityProvider(profitability,prices).EvaluateAsync(new(Server,[plan],market),default);
         var row=rows.Should().ContainSingle().Which;
         row.IsComplete.Should().BeTrue();row.Focus.Should().Be(Characteristic.Strength.ToString());
         row.Runes!.Single().Quantity.Should().BeApproximately(48,0.000001);
-        row.Revenue.Should().BeApproximately(277.2,0.000001);
-        row.Benefit.Should().BeApproximately(223.2,0.000001);
-        row.Evidence.Prices.Where(x=>x.ObjectType==MarketObjectType.Rune).Select(x=>x.Quantity).Should().BeEquivalentTo([1,10]);
+        row.Revenue.Should().BeApproximately(282.24,0.000001);
+        row.Benefit.Should().BeApproximately(228.24,0.000001);
+        row.Evidence.Prices.Where(x=>x.ObjectType==MarketObjectType.Rune).Select(x=>x.Quantity).Should().BeEquivalentTo([10]);
     }
     [Fact]
     public async Task FastBatchKeepsExistingValuationButDoesNotSearchCoefficientThresholds()

@@ -30,8 +30,7 @@ public sealed class BestCrushSettingsService
     private const string CrushYieldEstimationModeKey =
         "Settings.CrushYieldEstimationMode";
 
-    private const string CrushValueDiscountKey =
-        "Settings.CrushValueDiscountPercent";
+
 
     private const string SearchFilterPresetsKey =
         "Settings.SearchFilterPresets";
@@ -157,6 +156,24 @@ public sealed class BestCrushSettingsService
     public event Action? TargetRoiChanged;
 
     public event Action? BreedingSettingsChanged;
+    public event Action? PetFoodBudgetChanged;
+    public event Action? PetFoodDisplayChanged;
+    public long? PetFoodBudgetKamas
+    {
+        get=>long.TryParse(BreedingPreferences.Get("Settings.PetFoodBudgetKamas",""),out var value)?Math.Max(0,value):null;
+        set
+        {
+            var next=value is {} amount?Math.Max(0,amount):(long?)null;
+            if(next==PetFoodBudgetKamas)return;
+            BreedingPreferences.Set("Settings.PetFoodBudgetKamas",next?.ToString(System.Globalization.CultureInfo.InvariantCulture)??"");
+            PetFoodBudgetChanged?.Invoke();
+        }
+    }
+    public bool PetFoodShowPrice
+    {
+        get=>BreedingPreferences.Get("Settings.PetFoodShowPrice",false);
+        set{if(value==PetFoodShowPrice)return;BreedingPreferences.Set("Settings.PetFoodShowPrice",value);PetFoodDisplayChanged?.Invoke();}
+    }
 
     public int BreedingMinimumChancePercent
     {
@@ -235,25 +252,6 @@ public sealed class BestCrushSettingsService
         }
     }
 
-    public double CrushValueDiscountPercent
-    {
-        get =>
-            Preferences.Get(
-                CrushValueDiscountKey,
-                5.0
-            );
-
-        set =>
-            Preferences.Set(
-                CrushValueDiscountKey,
-                Math.Clamp(
-                    value,
-                    0.0,
-                    100.0
-                )
-            );
-    }
-
     public IReadOnlyList<SearchFilterPreset>
         GetSearchFilterPresets()
     {
@@ -306,7 +304,5 @@ public sealed class BestCrushSettingsService
         .TargetRoiPercent =>
             TargetRoiPercent;
 
-    double IBestCrushSettingsProvider
-        .CrushValueDiscountPercent =>
-            CrushValueDiscountPercent;
+
 }

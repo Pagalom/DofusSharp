@@ -28,7 +28,14 @@ public class SearchItemsModel
     public string? SearchText { get; set; }
     public int? LevelMin { get; set; }
     public int? LevelMax { get; set; }
-    public long? CraftJobId { get; set; }
+    // Keep reading older saved filters that selected a single profession.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? CraftJobId
+    {
+        get => CraftJobIds.Count == 1 ? CraftJobIds.Single() : null;
+        set { CraftJobIds.Clear(); if (value is { } id) CraftJobIds.Add(id); }
+    }
+    public HashSet<long> CraftJobIds { get; set; } = [];
     public EquipmentTypesFilter EquipmentType { get; set; } = new();
 
     public RuneFilterMatchMode RuneMatchMode { get; set; } =

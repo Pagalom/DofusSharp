@@ -117,6 +117,8 @@ public static class MauiProgram
             builder.Services.AddScoped<BreedingTradeService>();
             builder.Services.AddScoped<PetOpportunityService>();
             builder.Services.AddSingleton<PetFoodPreferences>();
+            builder.Services.AddSingleton<PetFoodMarketService>();
+            builder.Services.AddSingleton<FoodRankingPreferences>();
             builder.Services.AddSingleton<PetAnalysisService>();
             builder.Services.AddScoped<PetFoodCatalogService>();
             builder.Services.AddSingleton(new ForgemagingSessionStore(Path.Combine(dataDirectory, "Data", "fm-sessions.json")));

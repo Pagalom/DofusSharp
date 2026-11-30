@@ -23,7 +23,7 @@ public sealed class CrushCurrentValuationRefreshTest
         new(2026, 10, 11, 20, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task PriceNotificationRevaluesLatestResultAndItsLotsAndDiscount()
+    public async Task PriceNotificationRevaluesLatestResultAtLowestUnitPriceWithOneListingTax()
     {
         using Harness harness = new();
         await harness.StoreAsync(1523, 10, 1595, at: BaseTime);
@@ -41,17 +41,15 @@ public sealed class CrushCurrentValuationRefreshTest
         snapshot.NetworkCrushCount.Should().Be(1);
         snapshot.Runes.Should().ContainSingle();
         snapshot.Runes.Single().Quantity.Should().Be(16);
-        snapshot.Runes.Single().Value.Should().Be(2533);
-        snapshot.TotalValue.Should().Be(2533);
-        snapshot.DiscountedTotalValue.Should().BeApproximately(2406.35, 0.000001);
+        snapshot.Runes.Single().Value.Should().Be(2240);
+        snapshot.TotalValue.Should().Be(2240);
+        snapshot.DiscountPercent.Should().Be(2);
+        snapshot.DiscountedTotalValue.Should().Be(2195.2);
         var lots = snapshot.Runes.Single().Lots;
-        lots.Should().HaveCount(2);
-        lots[0].Count.Should().Be(1);
-        lots[0].LotQuantity.Should().Be(10);
-        lots[0].LotPrice.Should().Be(1699);
-        lots[1].Count.Should().Be(6);
-        lots[1].LotQuantity.Should().Be(1);
-        lots[1].LotPrice.Should().Be(139);
+        lots.Should().ContainSingle();
+        lots[0].Count.Should().Be(16);
+        lots[0].LotQuantity.Should().Be(1);
+        lots[0].LotPrice.Should().Be(140);
     }
 
     [Fact]
@@ -64,7 +62,7 @@ public sealed class CrushCurrentValuationRefreshTest
         harness.Priority.Priority=DataPriority.InGameAutomatic;
         harness.Notifier.Notify(MarketObjectType.Rune,0,Server);
         await harness.Service.LastValuationRefreshForTests;
-        harness.Snapshot().TotalValue.Should().Be(3184);
+        harness.Snapshot().TotalValue.Should().Be(3200);
     }
 
     [Fact]
@@ -142,7 +140,7 @@ public sealed class CrushCurrentValuationRefreshTest
         using Harness harness = new();
         harness.Priority.Priority = DataPriority.Manual;
         await harness.StoreAsync(
-            1523, 10, 2222, MarketPriceSource.Manual, BaseTime);
+            1523, 10, 1000, MarketPriceSource.Manual, BaseTime);
         await harness.StoreAsync(
             1523, 10, 3000, MarketPriceSource.InGameAutomatic,
             BaseTime.AddMinutes(2));
@@ -153,7 +151,7 @@ public sealed class CrushCurrentValuationRefreshTest
         harness.Notifier.Notify(MarketObjectType.Rune, 1523, Server);
         await harness.Service.LastValuationRefreshForTests;
 
-        harness.Snapshot().TotalValue.Should().Be(2995);
+        harness.Snapshot().TotalValue.Should().Be(1600);
     }
 
     private sealed class Harness : IDisposable
@@ -192,7 +190,7 @@ public sealed class CrushCurrentValuationRefreshTest
             SetField("_sessionServerName", Server);
             SetField("_sessionId", 1L);
             SetField("_networkCrushCount", 1);
-            SetField("_sessionDiscountPercent", 5d);
+            SetField("_sessionDiscountPercent", 2d);
 
             // Seed ONLY the existing private state, not any UI or database.
             // A P3 network result normally populates these fields.

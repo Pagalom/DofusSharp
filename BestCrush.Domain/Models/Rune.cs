@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace BestCrush.Domain.Models;
 
@@ -19,8 +19,16 @@ public class Rune : IItem
     public long? DofusDbIconId { get; set; }
     public int Level { get; set; }
 
+    private string _name = "???";
     [MaxLength(256)]
-    public string Name { get; set; } = "???";
+    public string Name
+    {
+        get => CapitalizeHunting(_name);
+        set => _name = CapitalizeHunting(value);
+    }
+    private static string CapitalizeHunting(string name) =>
+        name.Equals("Rune de chasse", StringComparison.OrdinalIgnoreCase) ? "Rune de Chasse" :
+        name.Equals("Rune chasse", StringComparison.OrdinalIgnoreCase) ? "Rune Chasse" : name;
 
     public Characteristic Characteristic { get; set; }
 }

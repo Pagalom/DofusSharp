@@ -221,7 +221,7 @@ public sealed class CrushingAnalysisFlowTest
         Assert.Equal(80, Calculations()[100].CraftCost.TotalCost); Assert.Equal(80, Calculations()[200].CraftCost.TotalCost);
         var beforeRune = Calculations()[100].Scenarios[0].AdjustedRuneValue;
         await PriceUpdate(10, 200, MarketObjectType.Rune); await Notify(MarketObjectType.Rune, 10);
-        Assert.Equal(beforeRune * 199 / 99, Calculations()[100].Scenarios[0].AdjustedRuneValue, 5);
+        Assert.Equal(beforeRune * 200 / 100, Calculations()[100].Scenarios[0].AdjustedRuneValue, 5);
         using (var db = h.Database.CreateContext())
         {
             db.MarketPriceObservations.RemoveRange(db.MarketPriceObservations.Where(x => x.DofusDbId == 10));
@@ -252,8 +252,10 @@ public sealed class CrushingAnalysisFlowTest
             await db.SaveChangesAsync();
         }
         await Notify(MarketObjectType.Equipment, 100);
-        Assert.Null(Calculations()[100].Coefficient);
-        Assert.Contains("Coefficient de brisage indisponible", Calculations()[100].MissingData);
+        Assert.True(Calculations()[100].Coefficient!.IsUnknown);
+        Assert.Equal(100,Calculations()[100].Coefficient!.CoefficientPercent);
+        Assert.NotEmpty(Calculations()[100].Scenarios);
+        Assert.DoesNotContain("Coefficient de brisage indisponible",Calculations()[100].MissingData);
         h.Remote.VerifyNoOtherCalls();
     }
 

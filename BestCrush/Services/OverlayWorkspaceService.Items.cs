@@ -101,7 +101,7 @@ public sealed partial class OverlayWorkspaceService
         var crush=services.GetRequiredService<CrushService>();
         var settings=services.GetRequiredService<IBestCrushSettingsProvider>();
         var scenarios=result.Scenarios.ToList();
-        foreach(var focus in new Characteristic?[]{null}.Concat(roll.Where(line=>line.Value>0).Select(line=>(Characteristic?)line.Key)))
+        foreach(var focus in new Characteristic?[]{null}.Concat(roll.Where(line=>line.Value>0 && CrushingFocusRules.CanFocus(result.Equipment,line.Key)).Select(line=>(Characteristic?)line.Key)))
         {
             if(scenarios.Any(s=>s.FocusedCharacteristic==focus))continue;
             var runes=focus is { } stat?crush.GetFocusedCrushResult(new(roll),stat,result.Equipment.Level,coefficient.CoefficientPercent/100):
@@ -110,8 +110,8 @@ public sealed partial class OverlayWorkspaceService
             foreach(var rune in runes)
                 if(pricing.CalculateValue(rune.Key.DofusDbId,rune.Value,context.RunePrices) is { } value)values[rune.Key]=value;
             scenarios.Add(new EquipmentProfitabilityScenario(result.Equipment,coefficient,result.EquipmentCost,result.CraftCost,
-                null,null,null,null,focus,runes,values){AdjustedRuneValue=values.Values.Sum(v=>v.Value)*settings.CrushValueMultiplier,
-                DiscountPercent=settings.CrushValueDiscountPercent});
+                null,null,null,null,focus,runes,values){AdjustedRuneValue=values.Values.Sum(v=>v.Value)*RuneSaleValuation.NetMultiplier,
+                DiscountPercent=RuneSaleValuation.ListingTaxPercent});
         }
         return result with{Scenarios=scenarios};
     }

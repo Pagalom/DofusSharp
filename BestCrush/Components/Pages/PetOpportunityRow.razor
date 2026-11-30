@@ -81,21 +81,11 @@
                     <p><i class="bi bi-shop pet-route-icon" role="img" aria-label="Revente" title="Revente"></i> Niveau @choice.Level · <strong>@Money(choice.SalePrice)</strong></p>
                 </div>
             }
-            @if(choice.Nutrition.StockConsumed.Count>0)
-            {
-                <details><summary>Ressources à prendre dans les stocks</summary><ul>
-                    @foreach(var use in choice.Nutrition.StockConsumed)
-                    {
-                        int inventory=(int)System.Numerics.BigInteger.Min(use.Value,Report.Inventory.GetValueOrDefault(use.Key));
-                        <li>@StockName(use.Key) · <StatusIcon Icon="box-seam" Tooltip="Inventaire" /> @inventory.ToString("N0") · <StatusIcon Icon="bank" Tooltip="Banque" /> @((use.Value-inventory).ToString("N0"))</li>
-                    }
-                </ul></details>
-            }
             <details class="mt-2"><summary>Comparer les niveaux relevés (@Assessment.Options.Count)</summary>
                 <table class="table table-dark table-striped">
-                    <thead><tr><th>Niveau</th><th>À débourser</th><th>Stock utilisé</th><th>Vente conseillée</th><th>Gain estimé</th></tr></thead>
+                    <thead><tr><th>Niveau</th><th>À débourser</th><th>Vente conseillée</th><th>Gain estimé</th></tr></thead>
                     <tbody>@foreach(var option in Assessment.Options.OrderBy(option=>option.Level))
-                        {<tr class="@(option==choice ? "table-active" : "")"><td>@option.Level</td><td>@Money(option.Nutrition.CashRequired)</td><td>@Money(option.Nutrition.StockValue)</td><td>@Money(option.SalePrice)</td><td>@Money(option.Margin)</td></tr>}
+                        {<tr class="@(option==choice ? "table-active" : "")"><td>@option.Level</td><td>@Money(option.Nutrition.CashRequired)</td><td>@Money(option.SalePrice)</td><td>@Money(option.Margin)</td></tr>}
                     </tbody>
                 </table>
             </details>

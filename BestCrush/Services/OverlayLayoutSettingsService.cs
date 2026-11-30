@@ -22,7 +22,9 @@ public enum OverlayLayoutKind
     PopupPrices,
     PopupDetails,
     PopupPetFood,
-    Runes
+    Runes,
+    Foods,
+    PopupCoefficient
 }
 
 public sealed record OverlayWindowLayout(
@@ -42,7 +44,7 @@ public sealed class OverlayLayoutSettingsService
 
     private readonly string _settingsPath;
 
-    public OverlayWindowLayout PlacePopupBeside(OverlayWindowLayout parent,OverlayWindowLayout popup)
+    public OverlayWindowLayout PlacePopupBeside(OverlayWindowLayout parent,OverlayWindowLayout popup,int minimumHeight=180)
     {
 #if WINDOWS
         NativeRect bounds=new(){Left=parent.X,Top=parent.Y,Right=parent.X+parent.Width,Bottom=parent.Y+parent.Height};
@@ -50,7 +52,7 @@ public sealed class OverlayLayoutSettingsService
         MonitorInfo info=new(){Size=Marshal.SizeOf<MonitorInfo>()};
         if(monitor!=IntPtr.Zero && GetMonitorInfo(monitor,ref info))
             return CalculatePopupPlacement(parent,popup,new(info.Work.Left,info.Work.Top,
-                info.Work.Right-info.Work.Left,info.Work.Bottom-info.Work.Top));
+                info.Work.Right-info.Work.Left,info.Work.Bottom-info.Work.Top),minimumHeight:minimumHeight);
 #endif
         return popup with {X=parent.X+parent.Width+8,Y=parent.Y};
     }
@@ -129,11 +131,13 @@ public sealed class OverlayLayoutSettingsService
             OverlayLayoutKind.Breeding => new(850, 70, 400, 540),
             OverlayLayoutKind.Pets => new(440, 120, 390, 540),
             OverlayLayoutKind.Runes => new(850, 120, 280, 200),
+            OverlayLayoutKind.Foods => new(850, 120, 480, 280),
             OverlayLayoutKind.Journey => new(850, 120, 390, 500),
             OverlayLayoutKind.PopupCraft => new(500, 150, 360, 180),
             OverlayLayoutKind.PopupRunes => new(500, 150, 500, 320),
-            OverlayLayoutKind.PopupPurchase => new(500, 150, 340, 180),
+            OverlayLayoutKind.PopupPurchase => new(500, 150, 340, 92),
             OverlayLayoutKind.PopupPrices => new(500, 150, 340, 220),
+            OverlayLayoutKind.PopupCoefficient => new(500, 150, 340, 92),
             OverlayLayoutKind.PopupDetails => new(500, 150, 360, 260),
             OverlayLayoutKind.PopupPetFood => new(500, 150, 340, 270),
             _ =>
@@ -438,8 +442,9 @@ public sealed class OverlayLayoutSettingsService
                     out OverlayLayoutKind
                         kind))
                 {
-                    result[kind] =
-                        entry.Value;
+                    // Replace the former purchase default; retain custom sizes and positions.
+                    result[kind] = kind == OverlayLayoutKind.PopupPurchase && entry.Value.Height == 180
+                        ? entry.Value with { Height = 92 } : entry.Value;
                 }
             }
         }

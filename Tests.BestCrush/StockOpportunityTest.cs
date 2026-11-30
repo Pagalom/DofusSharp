@@ -154,10 +154,15 @@ public sealed class StockOpportunityTest : IDisposable
         StockOpportunityService.CanUse(source with{Containers=[inventory with{Complete=false},bank]},Server).Should().BeFalse();
     }
     [Fact]
-    public async Task MissingCrushingCoefficientDoesNotFetchExternalDataOrInventRevenue()
+    public async Task UnknownCoefficientDefaultsToHundredPercentButMissingRuneDataStillPreventsRevenue()
     {
-        var rows=await new CrushingOpportunityProvider(null!,_prices,null!).EvaluateAsync(new(Server,[Plan()],Market()),default);
-        rows.Single().Revenue.Should().BeNull();rows.Single().Evidence.Coefficient.Should().BeNull();
+        using var database=new TestDatabase();using var db=database.CreateContext();
+        var pricing=new MarketPriceService(db,new TestDataPriorityProvider());
+        var profitability=new EquipmentProfitabilityService(null!,new CrushService(database),
+            new CoefficientService(db,new TestDataPriorityProvider()),pricing,new CraftCostService(pricing),Moq.Mock.Of<IBestCrushSettingsProvider>());
+        var rows=await new CrushingOpportunityProvider(profitability,pricing).EvaluateAsync(new(Server,[Plan()],Market()),default);
+        rows.Single().Revenue.Should().BeNull();rows.Single().Evidence.Coefficient!.IsUnknown.Should().BeTrue();
+        rows.Single().Evidence.Coefficient!.CoefficientPercent.Should().Be(100);
         rows.Single().MissingData.Should().ContainSingle();
     }
 }

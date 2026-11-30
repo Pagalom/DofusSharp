@@ -10,8 +10,8 @@ public partial class Server
     private bool _jobFiltersBusy;
     private string? _jobFiltersError;
     private readonly CancellationTokenSource _jobFiltersStop = new();
-    private bool JobFilterUnavailable => Model?.CraftJobId is { } job &&
-        (_jobFiltersBusy || _crushingJobCatalog?.ContainsJob(job) != true);
+    private bool JobFilterUnavailable => Model?.CraftJobIds.Count > 0 &&
+        (_jobFiltersBusy || Model.CraftJobIds.Any(job => _crushingJobCatalog?.ContainsJob(job) != true));
 
     private void OnCrushingJobSelectionChanged() => StateHasChanged();
 

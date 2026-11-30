@@ -848,15 +848,7 @@ public sealed class CrushSessionService
                     )
                     : null;
 
-            double? discountedTotalValue =
-                totalValue is double rawTotal
-                    ? rawTotal *
-                      (
-                          1.0 -
-                          _sessionDiscountPercent /
-                          100.0
-                      )
-                    : null;
+            double? discountedTotalValue = totalValue * (1 - _sessionDiscountPercent / 100);
 
             return new CrushSessionSnapshot(
                 _isRunning,
@@ -1003,12 +995,7 @@ public sealed class CrushSessionService
             _sessionServerName =
                 serverName;
 
-            _sessionDiscountPercent =
-                Math.Clamp(
-                    settingsProvider
-                        .CrushValueDiscountPercent,
-                    0.0,
-                    100.0);
+            _sessionDiscountPercent = RuneSaleValuation.ListingTaxPercent;
 
             _historySaveRequested =
                 false;
@@ -1268,8 +1255,11 @@ public sealed class CrushSessionService
     }
 
     internal static IReadOnlyList<CrushSessionRuneLotLine> BuildRuneLotBreakdown(MarketValueResult? value) =>
-        value?.Lots.Select(lot => new CrushSessionRuneLotLine(lot.Count, lot.Observation.Quantity, lot.Price,
-            false, lot.Observation.Source, lot.Observation.ObservedAtUtc)).ToArray() ?? [];
+        value?.UnitValuation is { } unit
+            ? [new((long)unit.Quantity, unit.Reference.Quantity, unit.Reference.Price, unit.Reference.Quantity > 1,
+                unit.Reference.Source, unit.Reference.ObservedAtUtc)]
+            : value?.Lots.Select(lot => new CrushSessionRuneLotLine(lot.Count, lot.Observation.Quantity, lot.Price,
+                false, lot.Observation.Source, lot.Observation.ObservedAtUtc)).ToArray() ?? [];
 
     private CrushHistorySessionWriteModel?
         TryPrepareHistorySaveLocked(
@@ -1348,15 +1338,7 @@ public sealed class CrushSessionService
                         .GetValueOrDefault())
                 : null;
 
-        double? discountedTotalValue =
-            totalValue is double rawTotal
-                ? rawTotal *
-                  (
-                      1.0 -
-                      _sessionDiscountPercent /
-                      100.0
-                  )
-                : null;
+        double? discountedTotalValue = totalValue * (1 - _sessionDiscountPercent / 100);
 
         _historySaveStarted =
             true;

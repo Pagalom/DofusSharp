@@ -169,8 +169,8 @@ public partial class Server
     IEnumerable<Equipment> FilterItemsCore(IReadOnlyCollection<Equipment> items, bool useCatalogueRunes = true)
     {
         IEnumerable<Equipment> result = items;
-        if (Model?.CraftJobId is { } job)
-            result = result.Where(item => _crushingJobCatalog?.Matches(item, job) == true);
+        if (Model?.CraftJobIds.Count > 0)
+            result = result.Where(item => _crushingJobCatalog?.MatchesAny(item, Model.CraftJobIds) == true);
         if (StockItemId is { } id) result = result.Where(x => x.DofusDbId == id);
 
         if (!string.IsNullOrWhiteSpace(
@@ -216,7 +216,7 @@ public partial class Server
         }
 
         IReadOnlyList<RuneFilterCriterion> criteria =
-            Model?.RuneFilters ?? [];
+            Model?.RuneFilters.Where(r=>BestCrush.Domain.Services.CrushingFocusRules.IsFilterRune(r.RuneName)).ToArray() ?? [];
 
         if (useCatalogueRunes && criteria.Count > 0)
         {

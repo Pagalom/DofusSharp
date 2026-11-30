@@ -10,6 +10,35 @@ namespace Tests.BestCrush;
 
 public sealed class MarketPriceServiceTest : IDisposable
 {
+    [Theory]
+    [InlineData(.05)]
+    [InlineData(9)]
+    [InlineData(100.02)]
+    [InlineData(1247.84)]
+    public void RuneSaleUsesTheSameLowestUnitReferenceAsDensityRanking(double quantity)
+    {
+        var single = Price(1, 1, 156, type: MarketObjectType.Rune);
+        var quotes = Prices(single, Price(1, 10, 1992, type: MarketObjectType.Rune),
+            Price(1, 100, 24997, type: MarketObjectType.Rune), Price(1, 1000, 5000000, type: MarketObjectType.Rune));
+        var value = _service.CalculateValue(1, quantity, quotes)!.Value;
+        var densityRatio = RuneMarketRanking.Ratio(5, 156, 1992, 24997, 5000000)!.Value;
+
+        Assert.Equal(quantity * 156, value.Value, 6);
+        Assert.Equal(quantity * densityRatio * 5, value.Value, 6);
+        Assert.Same(single, Assert.Single(value.UsedObservations));
+        Assert.Equal(quantity, value.UnitValuation!.Quantity);
+        Assert.Empty(value.Lots);
+    }
+
+    [Fact]
+    public void RuneSaleCanUseOnlyABulkQuoteWithoutRequiringThatManyRunes()
+    {
+        var bulk = Price(1, 1000, 79998, type: MarketObjectType.Rune);
+        var value = _service.CalculateValue(1, .05, Prices(bulk))!.Value;
+        Assert.Equal(.05 * 79.998, value.Value, 8);
+        Assert.Same(bulk, value.UnitValuation!.Reference);
+    }
+
     private readonly TestDatabase _database = new();
     private readonly BestCrushDbContext _context;
     private readonly TestDataPriorityProvider _priority = new();

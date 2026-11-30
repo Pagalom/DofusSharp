@@ -37,42 +37,35 @@
         </label>
         <button class="btn btn-primary" disabled="@_busy" @onclick="()=>ReloadAsync(false,true,true)">
             @if(_busy){<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>}
-            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>@(_busy ? "Actualisation…" : "Actualiser l’analyse")
+            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>@(_busy ? "Actualisation…" : "Actualiser")
         </button>
         <a class="btn btn-outline-secondary" href="/stocks"><i class="bi bi-box-seam me-1" aria-hidden="true"></i>Voir mes stocks</a>
+        @if(CanDisplay && _report?.Notices.Any(notice=>notice.StartsWith("Stocks indisponibles",StringComparison.Ordinal))==true)
+        {<small class="text-secondary" role="status">Stocks non synchronisés</small>}
     </div>
     }
-    @if(_busy && !UsesCards){<p class="small text-secondary" role="status">Calcul en arrière-plan. Vous pouvez utiliser les filtres pendant l’actualisation.</p>}
     @if(_error is not null){<div class="alert alert-warning" role="status">@_error</div>}
-    @if(Server is null){<div class="alert alert-info">Pas de serveur sélectionné. Veuillez sélectionner un serveur</div>}
+    @if(Server is null){<div class="alert alert-info">Sélectionnez un serveur.</div>}
     @if(CanDisplay && _report is { } report)
     {
         var jobLevels = IsSouls ? null : JobLevels;
         bool jobFilterAvailable = !(IsTrading || IsFarming) || jobLevels is { Count: > 0 };
         bool respectJobLevels = !IsSouls && !IsHistoricalTrading && _respectJobs && jobFilterAvailable &&
             (!IsFarming || _farmSource == FarmingSource.Harvest);
-        @if (!UsesCards)
-        {
-            <p class="small text-secondary"><strong>@report.Server</strong> · analyse du @report.CalculatedUtc.ToLocalTime().ToString("g")
-                <span> · les propositions utilisent les mêmes stocks indépendamment et ne s’additionnent pas.</span>
-            </p>
-        }
         RenderFragment notices = @<text>
             @foreach (string notice in report.Notices)
             {
-                bool stockNotice = UsesCards && notice.StartsWith("Stocks indisponibles", StringComparison.Ordinal);
+                bool stockNotice = notice.StartsWith("Stocks indisponibles", StringComparison.Ordinal);
+                if(stockNotice && !UsesCards)continue;
                 @if (!stockNotice || IsTrading && _strategy == "Revendre mon stock")
                 {
-                    <div class="alert alert-info py-2 small" role="status" title="@notice">@(stockNotice ? "Synchronisez l’inventaire pour valoriser votre stock." : notice)</div>
+                    <div class="alert alert-info py-2 small" role="status">@(stockNotice ? "Synchronisez l’inventaire pour valoriser votre stock." : notice)</div>
                 }
             }
         </text>;
         @if (!UsesCards)
         {
             @notices
-            <p class="small text-secondary">La cinétique repose sur les articles vendus globalement sur 7 jours.
-                Le classement combine le gain potentiel et ce volume de marché ; il ne garantit pas le délai de votre annonce.
-                Sans historique, le montant reste visible avec une cinétique inconnue. Estimations avant taxes.</p>
             <div class="d-flex align-items-end gap-3 flex-wrap mb-2">
                 <div class="flex-grow-1" style="min-width:230px"><ServiceSearch @bind-Value="_search" Placeholder="Nom de l’objet ou du boss…" /></div>
                 <label>Trier par<select class="form-select" @bind="_sort"><option value="kinetics">Gain et cinétique</option><option value="gain">Gain / valeur</option><option value="volume">Ventes globales / jour</option><option value="cost">Coût croissant</option></select></label>
@@ -298,7 +291,7 @@
         }
         else
         {
-            <p class="small">@Math.Min(100,visible.Count) résultat(s) affiché(s) sur @visible.Count correspondant aux filtres. Les 100 meilleures propositions au maximum.</p>
+            <p class="small">@Math.Min(100,visible.Count).ToString("N0") / @visible.Count.ToString("N0") résultats</p>
         }
         @if ((IsTrading ? tradingCards.Count : visible.Count) == 0)
         {

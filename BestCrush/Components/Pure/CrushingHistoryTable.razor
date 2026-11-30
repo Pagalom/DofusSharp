@@ -146,8 +146,7 @@
                     </div>
                 </div>
                 <div class="text-end mt-3"><span class="small text-body-secondary">Valeurs enregistrées au moment du concassage</span><div>Valeur brute : <strong>@Kamas(session.TotalValue)</strong></div>
-                    @if (session.DiscountedTotalValue.HasValue) { <div>Après décote de @session.DiscountPercent.ToString("0.##") % : <strong>@Kamas(session.DiscountedTotalValue)</strong></div> }
-                    else { <div class="small text-body-secondary">Décote non enregistrée</div> }
+                    @if (session.DiscountPercent > 0 && session.DiscountedTotalValue.HasValue) { <div>@(session.DiscountPercent == RuneSaleValuation.ListingTaxPercent ? "Après taxe de mise en vente de" : "Ancienne décote de") @session.DiscountPercent.ToString("0.##") % : <strong>@Kamas(session.DiscountedTotalValue)</strong></div> }
                 </div>
             }
             else

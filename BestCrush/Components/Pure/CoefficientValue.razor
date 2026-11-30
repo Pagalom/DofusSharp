@@ -1,0 +1,21 @@
+@using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
+@using BestCrush.Services
+@using BestCrush.Components.Overlays
+    <span class="coefficient-value @(IsUnknown?"unknown":IsDofocus?"dofocus":null)" tabindex="0">
+        @(IsUnknown?"[100 %]":$"{Value:N1} %")
+        <span class="coefficient-tip" role="tooltip"><span class="coefficient-tip-panel">
+            <MarketFreshnessIcon Freshness="@(ObservedAtUtc is {} at?PetDataFreshness.Price(at):DataFreshness.Stale)"
+                IsDofocus="IsDofocus" IsUnknown="IsUnknown" LabelOverride="@ObservationLabel" />
+            <span class="coefficient-name">@ItemName</span><strong class="@(IsUnknown?"unknown":null)">@(IsUnknown?"[100 %]":$"{Value:N2} %")</strong>
+        </span></span>
+    </span>
+@code {
+    [Parameter] public double? Value {get;set;}
+    [Parameter] public string ItemName {get;set;}="";
+    [Parameter] public DateTime? ObservedAtUtc {get;set;}
+    [Parameter] public CoefficientSource? Source {get;set;}
+    private bool IsDofocus=>Source==CoefficientSource.DofocusInitial;
+    private bool IsUnknown=>CrushingCoefficient.IsUnknown(Value,Source);
+    private string ObservationLabel=>IsUnknown?"INCONNUE":IsDofocus?"Dofocus":ObservedAtUtc?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")??"";
+}

@@ -14,6 +14,8 @@ public class CoefficientObservation
     public required double CoefficientPercent { get; init; }
 
     public required CoefficientSource Source { get; init; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsUnknown => Source==CoefficientSource.Unknown;
     public bool IsCleared { get; init; }
 
     public required DateTime ObservedAtUtc { get; init; }

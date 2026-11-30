@@ -1,13 +1,24 @@
 @using BestCrush.Domain.Models
-
-<div class="pet-food-yield" title="@Food.ExperienceSource">
-    <span><output aria-label="XP par ressource">@(Food.Experience?.ToString("0.#####") ?? "—")</output> <small>XP/u</small></span>
-    <span title="@CostTooltip"><output aria-label="XP par kama">@(UnitPrice is >0 && Food.Experience is >0 ? (Food.Experience.Value/UnitPrice.Value).ToString("0.#####") : "—")</output> <small>XP/K</small></span>
+@using BestCrush.Domain.Services
+@using BestCrush.Services
+<div class="pet-food-yield">
+    <span title="@Food.ExperienceSource">@(Food.Experience?.ToString("0.#####")??"—") <small>XP/u</small></span>
+    <PetFoodMetric Quantity="_quantity" Cost="_cost" />
 </div>
-
 @code {
     [Parameter,EditorRequired] public PetFoodDefinition Food {get;set;}=null!;
     [Parameter] public double? UnitPrice {get;set;}
-    private string CostTooltip=>UnitPrice is >0 && Food.Experience is >0
-        ? $"{UnitPrice.Value/Food.Experience.Value:0.#####} K/XP" : "Prix à relever à l’HDV";
+    [Parameter] public long? Price1 {get;set;}
+    [Parameter] public long? Price10 {get;set;}
+    [Parameter] public long? Price100 {get;set;}
+    [Parameter] public long? Price1000 {get;set;}
+    private int? _quantity;
+    private long? _cost;
+    protected override void OnParametersSet()
+    {
+        _quantity=Food.Experience is >0?PetExperience.UnitsFor(Food.Experience.Value,PetExperience.RequiredAtLevel(100)):null;
+        var quotes=new[]{(1,Price1),(10,Price10),(100,Price100),(1000,Price1000)}.Where(q=>q.Item2 is >0)
+            .Select(q=>new MarketPriceObservation{DofusDbId=Food.DofusDbId,ServerName="",ObjectType=Food.MarketType,Quantity=q.Item1,Price=q.Item2!.Value,ObservedAtUtc=DateTime.UtcNow,Source=MarketPriceSource.InGameAutomatic}).ToArray();
+        _cost=_quantity is {} count?PetFoodPurchasing.Buy(quotes,count)?.TotalCost:null;
+    }
 }

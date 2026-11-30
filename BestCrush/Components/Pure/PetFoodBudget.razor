@@ -1,0 +1,10 @@
+@using BestCrush.Services
+@inject BestCrushSettingsService Settings
+@implements IDisposable
+<label class="food-budget"><span>Budget nourriture</span><input type="number" min="0" step="1" placeholder="Sans limite" aria-label="Budget nourriture en kamas" value="@Settings.PetFoodBudgetKamas" @onchange="Change" /><small>K</small></label>
+@code {
+    private void Change(ChangeEventArgs args)=>Settings.PetFoodBudgetKamas=long.TryParse(args.Value?.ToString(),out var amount)?Math.Max(0,amount):null;
+    protected override void OnInitialized()=>Settings.PetFoodBudgetChanged+=Changed;
+    private void Changed()=>_=InvokeAsync(StateHasChanged);
+    public void Dispose()=>Settings.PetFoodBudgetChanged-=Changed;
+}

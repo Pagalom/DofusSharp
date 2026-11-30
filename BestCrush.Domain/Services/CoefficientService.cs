@@ -14,6 +14,8 @@ IDataPriorityProvider dataPriorityProvider)
         CancellationToken cancellationToken = default,
         DateTime? observedAtUtc = null)
     {
+        if(source==CoefficientSource.Unknown)
+            throw new ArgumentException("An unknown coefficient cannot be saved as an observation.",nameof(source));
         if (coefficientPercent <= 0)
         {
             throw new ArgumentOutOfRangeException(

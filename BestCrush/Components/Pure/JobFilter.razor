@@ -3,8 +3,8 @@
     <div class="visual-choices" role="group" aria-label="Métiers de fabrication">
         @foreach (var option in Options)
         {
-            <VisualFilterChoice Label="@option.Label" Selected="@(SelectedValue == option.Value)" Disabled="Disabled"
-                                Pressed="() => Toggle(option.Value, new ChangeEventArgs { Value = SelectedValue != option.Value })" />
+            <VisualFilterChoice Label="@option.Label" Selected="@(IsSelected(option.Value))" Disabled="Disabled"
+                                Pressed="() => Toggle(option.Value, new ChangeEventArgs { Value = !IsSelected(option.Value) })" />
         }
     </div>
 }
@@ -21,7 +21,7 @@ else
             @foreach (var option in Options)
             {
                 <div class="col"><label class="d-flex align-items-center gap-2">
-                    <input class="form-check-input mt-0" type="checkbox" checked="@(SelectedValue == option.Value)" disabled="@Disabled"
+                    <input class="form-check-input mt-0" type="checkbox" checked="@(IsSelected(option.Value))" disabled="@Disabled"
                            @onchange="args => Toggle(option.Value, args)" />
                     <span>@option.Label</span>
                 </label></div>
@@ -41,7 +41,17 @@ else
     [Parameter] public string? DisclosureGroup { get; set; }
     private string SelectedLabel => SelectedValue.Length == 0 ? "Tous" :
         Options.FirstOrDefault(x => x.Value == SelectedValue)?.Label ?? "Indisponible";
-    private Task Reset() => Disabled ? Task.CompletedTask : SelectedValueChanged.InvokeAsync("");
-    private Task Toggle(string value, ChangeEventArgs args) => Disabled ? Task.CompletedTask :
-        SelectedValueChanged.InvokeAsync(args.Value is true ? value : "");
+    [Parameter] public IReadOnlyCollection<string>? SelectedValues { get; set; }
+    [Parameter] public EventCallback<IReadOnlyCollection<string>> SelectedValuesChanged { get; set; }
+    private bool IsSelected(string value) => SelectedValues?.Contains(value) ?? SelectedValue == value;
+    private Task Reset() => Disabled ? Task.CompletedTask : SelectedValues is not null
+        ? SelectedValuesChanged.InvokeAsync(Array.Empty<string>()) : SelectedValueChanged.InvokeAsync("");
+    private Task Toggle(string value, ChangeEventArgs args)
+    {
+        if (Disabled) return Task.CompletedTask;
+        if (SelectedValues is null) return SelectedValueChanged.InvokeAsync(args.Value is true ? value : "");
+        var selected = SelectedValues.ToHashSet();
+        if (args.Value is true) selected.Add(value); else selected.Remove(value);
+        return SelectedValuesChanged.InvokeAsync(selected);
+    }
 }

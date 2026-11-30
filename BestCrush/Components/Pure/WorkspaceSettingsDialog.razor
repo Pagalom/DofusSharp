@@ -1,4 +1,4 @@
-﻿@using BestCrush.Domain.Models
+@using BestCrush.Domain.Models
 @using BestCrush.Domain.Services
 @using BestCrush.Models
 @inject BestCrush.Services.BestCrushSettingsService BestCrushSettings
@@ -136,28 +136,6 @@
             <div class="text-muted small mt-2 mb-4">
                 Prudent : utilise le jet minimum de chaque caractéristique.
                 Moyen : utilise la moyenne entre le minimum et le maximum.
-            </div>
-
-            <label class="form-label fw-bold"
-                   for="crush-value-discount">
-                Décote de valorisation du concassage
-            </label>
-
-            <div class="text-muted small mb-2">
-                Réduit la valeur théorique des runes pour estimer
-                plus prudemment la valeur réellement récupérable.
-                Cette décote est aussi utilisée pour les bénéfices et rendements.
-            </div>
-
-            <div class="input-group mb-4">
-                <input id="crush-value-discount"
-                       type="number"
-                       class="form-control"
-                       min="0"
-                       max="100"
-                       step="0.5"
-                       @bind="BestCrushSettings.CrushValueDiscountPercent" />
-                <span class="input-group-text">%</span>
             </div>
 
             <label class="form-label fw-bold"

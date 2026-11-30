@@ -35,7 +35,7 @@ public partial class Server
         ItemCrushResult item)
     {
         IReadOnlyList<RuneFilterCriterion> criteria =
-            Model?.RuneFilters ?? [];
+            Model?.RuneFilters.Where(r=>CrushingFocusRules.IsFilterRune(r.RuneName)).ToArray() ?? [];
 
         if (criteria.Count == 0)
         {

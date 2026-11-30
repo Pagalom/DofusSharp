@@ -1,0 +1,5 @@
+@using BestCrush.Services
+<table class="food-lots"><thead><tr><th>Lot</th><th>Prix</th><th>⤒</th></tr></thead><tbody>
+@foreach(var quote in Row.Lots){<tr><td>×@quote.Quantity.ToString("N0")</td><td>@quote.Price.ToString("N0") K</td><td>@(Row.Ceiling(quote.Quantity) is {} cap?$"{cap:N0} K":"—")</td></tr>}
+</tbody></table>
+@code{[Parameter,EditorRequired]public PetFoodMarketRow Row{get;set;}=null!;}

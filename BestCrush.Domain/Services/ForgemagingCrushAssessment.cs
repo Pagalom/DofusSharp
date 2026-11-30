@@ -2,8 +2,9 @@ using BestCrush.Domain.Models;
 
 namespace BestCrush.Domain.Services;
 
-public sealed record ForgemagingCrushContext(double? CoefficientPercent, DateTime? ObservedAtUtc, double ValueMultiplier = 1)
+public sealed record ForgemagingCrushContext(double? CoefficientPercent, DateTime? ObservedAtUtc)
 {
+    public CoefficientSource? Source { get; init; }
     public IReadOnlyDictionary<(long DofusDbId, int Quantity), MarketPriceObservation> ResalePrices { get; init; } =
         new Dictionary<(long, int), MarketPriceObservation>();
 }
@@ -37,8 +38,6 @@ public static class ForgemagingCrushAssessment
         bool includeRuneQuantities = false)
     {
         if (level is < 1 or > 200) return new(null, null, null, ["Niveau d’objet manquant ou invalide."], false);
-        if (context?.CoefficientPercent is not > 0 || !double.IsFinite(context.CoefficientPercent.Value))
-            return new(null, null, null, ["Coefficient de concassage non relevé : consultez l’objet au concasseur puis actualisez les données."], false);
         var current = EstimateRoll(level, before, runes, context, includeRuneQuantities);
         var target = EstimateRoll(level, after, runes, context, includeRuneQuantities);
         var missing = current.Missing.Union(target.Missing).Order().ToArray();
@@ -51,17 +50,12 @@ public static class ForgemagingCrushAssessment
     {
         if (level is < 1 or > 200) return new([], null, null, ["Niveau d’objet manquant ou invalide."]);
         if (lines is null || lines.Any(line => line.Current is null)) return new([], null, null, ["Jet incomplet."]);
-        if (context is not null && (!double.IsFinite(context.ValueMultiplier) || context.ValueMultiplier is < 0 or > 1))
-            return new([], null, null, ["Paramètre de valorisation du concassage invalide."]);
 
         var basicRunes = runes.Where(r => !r.Name.StartsWith("Rune Pa ", StringComparison.OrdinalIgnoreCase) &&
                 !r.Name.StartsWith("Rune Ra ", StringComparison.OrdinalIgnoreCase))
             .GroupBy(r => r.Characteristic).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Id).First());
         var observations = context?.ResalePrices ?? new Dictionary<(long, int), MarketPriceObservation>();
-        var observedCoefficient = context?.CoefficientPercent;
-        double? coefficient = observedCoefficient is > 0 && double.IsFinite(observedCoefficient.Value)
-            ? observedCoefficient.Value / 100 : null;
-        double multiplier = context?.ValueMultiplier ?? 1;
+        double? coefficient = CrushingCoefficient.Percent(context?.CoefficientPercent,context?.Source) / 100;
         var weights = lines.ToDictionary(line => line.Characteristic, line => line.Current is > 0
             ? CrushService.GetCrushWeight(line.Characteristic, line.Current.Value, level) : 0);
         double totalWeight = weights.Values.Sum();
@@ -71,7 +65,6 @@ public static class ForgemagingCrushAssessment
         List<MarketPriceObservation> standardObservations = [];
         Dictionary<long, double> standardQuantities = [];
         double? standardTotal = coefficient.HasValue ? 0 : null;
-        if (coefficient is null) missing.Add("Coefficient de concassage non relevé : consultez l’objet au concasseur puis actualisez les données.");
 
         foreach (var line in lines)
         {
@@ -79,20 +72,20 @@ public static class ForgemagingCrushAssessment
             var rune = basicRunes.GetValueOrDefault(stat);
             double weight = weights[stat], basicWeight = stat.GetBasicRuneWeight();
             double? quantity = weight / basicWeight * coefficient;
-            double? focusQuantity = line.IsNative && weight > 0 ? (weight + (totalWeight - weight) / 2) / basicWeight * coefficient : null;
-            double? unitPrice = rune is not null && observations.GetValueOrDefault((rune.Id, 1)) is { Price: > 0, IsCleared: false } quote
-                ? MarketPriceService.ResaleLotPrice(quote.Price) : null;
+            double? focusQuantity = line.IsNative && stat != Characteristic.Hunting && Math.Max(line.Minimum!.Value, line.Maximum!.Value) > 0 && weight > 0 ? (weight + (totalWeight - weight) / 2) / basicWeight * coefficient : null;
+            var reference = rune is null ? null : RuneMarketRanking.Reference(observations.Values.Where(quote => quote.DofusDbId == rune.Id));
+            double? unitPrice = reference is null ? null : (double)reference.Price / reference.Quantity;
             MarketValueResult? standardSale = quantity is > 0 && rune is not null
                 ? MarketPriceCalculator.CalculateValue(rune.Id, quantity.Value, observations) : null;
             MarketValueResult? focusSale = focusQuantity is > 0 && rune is not null
                 ? MarketPriceCalculator.CalculateValue(rune.Id, focusQuantity.Value, observations) : null;
-            double? standardValue = quantity == 0 ? 0 : standardSale?.Value * multiplier;
-            double? focusValue = focusSale?.Value * multiplier;
+            double? standardValue = quantity == 0 ? 0 : RuneSaleValuation.AfterListingTax(standardSale?.Value);
+            double? focusValue = RuneSaleValuation.AfterListingTax(focusSale?.Value);
             rows.Add(new(stat, rune, quantity, standardValue, focusQuantity, focusValue, unitPrice));
             if (coefficient.HasValue && weight > 0)
             {
                 if (rune is null) missing.Add($"Rune de base absente du catalogue : {stat}.");
-                else if (standardSale is null) missing.Add($"Prix de revente manquant pour un lot atteignable : {rune.Name}.");
+                else if (standardSale is null) missing.Add($"Prix de revente manquant : {rune.Name}.");
             }
             standardTotal += standardValue;
             if (standardSale is { } sale && rune is not null)

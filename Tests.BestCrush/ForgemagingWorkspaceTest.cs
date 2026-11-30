@@ -121,16 +121,16 @@ public sealed class ForgemagingWorkspaceTest
         Assert.Single(Regex.Matches(before, ">Rentabilité<"));
         Assert.Single(Regex.Matches(before, ">Valeur des runes<"));
         Assert.Single(Regex.Matches(before, ">Coefficient<"));
-        Assert.Contains("514 K</strong>", before);
+        Assert.Contains($"{507.6:N0} K</strong>", before);
         Assert.DoesNotContain("350 K</strong>", before);
 
         var setPreset = typeof(CrushingItemDetail).GetMethod("SetPreset", Hidden)!;
         var maximum = Enum.Parse(setPreset.GetParameters().Single().ParameterType, "Maximum");
         await renderer.Dispatcher.InvokeAsync(() => (Task)setPreset.Invoke(capture.CrushingDetail, [maximum])!);
         var after = await CardHtml();
-        Assert.Contains($"{1208:N0} K</strong>", after);
-        Assert.Contains($"{1108:N0} K</strong>", after);
-        Assert.Contains($"{1108:N1} %</strong>", after);
+        Assert.Contains($"{1195.6:N0} K</strong>", after);
+        Assert.Contains($"{1095.6:N0} K</strong>", after);
+        Assert.Contains($"{1095.6:N1} %</strong>", after);
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class ForgemagingWorkspaceTest
             Assert.DoesNotContain("Objectif : Force", preparation);
             Assert.DoesNotContain("+ Exo", preparation);
             Assert.Contains("Prochaine étape", preparation);
-            Assert.Contains("Il manque des données pour conseiller une rune.", preparation);
+            Assert.DoesNotContain("Il manque des données pour conseiller une rune.", preparation);
             await using (var db = database.CreateContext())
             {
                 db.MarketPriceObservations.Add(Utils.EconomicTestData.Price(11, 1, 4,

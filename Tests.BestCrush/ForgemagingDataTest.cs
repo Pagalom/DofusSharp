@@ -6,6 +6,28 @@ namespace Tests.BestCrush;
 
 public sealed class ForgemagingDataTest
 {
+    [Fact]
+    public async Task WorkshopAndCrushingUseTheSameChosenPriceSourcesAsRuneRanking()
+    {
+        using var database = new TestDatabase(); await using var db = database.CreateContext();
+        db.Equipments.Add(new Equipment(1) { Name="Amulette", Type=EquipmentType.Amulet, Level=100 });
+        db.Runes.Add(new Rune(10) { Name="Rune Fo", Characteristic=Characteristic.Strength });
+        db.MarketPriceObservations.AddRange(
+            EconomicTestData.Price(10, 1, 100, type:MarketObjectType.Rune, server:"A"),
+            EconomicTestData.Price(10, 10, 500, MarketPriceSource.Manual, type:MarketObjectType.Rune, server:"A"),
+            EconomicTestData.Price(10, 10, 900, type:MarketObjectType.Rune, server:"A"));
+        await db.SaveChangesAsync();
+        var priority = new PriorityStub { Priority=DataPriority.Manual };
+        var service = new ForgemagingDataService(db, new MarketPriceService(db,priority));
+        var workshop = await service.LoadAsync(1,"A",default);
+        var crushing = await service.GetCrushingItemMarketAsync(1,"A",default);
+        Assert.Equal(50, Assert.Single(workshop.Runes).UnitPrice);
+        Assert.Equal(500, workshop.Crushing!.ResalePrices[(10,10)].Price);
+        Assert.Equal(500, crushing.Context.ResalePrices[(10,10)].Price);
+        Assert.Equal(RuneMarketRanking.Reference(100,500,null,null)!.Value.Lot,
+            RuneMarketRanking.Reference(crushing.Context.ResalePrices.Values)!.Quantity);
+    }
+
     private sealed class PriorityStub : IDataPriorityProvider { public DataPriority Priority { get; set; } = DataPriority.InGameAutomatic; }
     [Fact]
     public async Task LocalRunePricesRespectServerLotPriorityAndClearsAndCatalogExcludesPetsAndTrophies()
@@ -46,6 +68,7 @@ public sealed class ForgemagingDataTest
         var service = new ForgemagingDataService(db, new MarketPriceService(db, priority), new CoefficientService(db, priority));
         Assert.Equal(400, (await service.LoadAsync(1, "A", default)).Crushing!.CoefficientPercent);
         Assert.Equal(900, (await service.LoadAsync(1, "B", default)).Crushing!.CoefficientPercent);
-        Assert.Null((await service.LoadAsync(1, "C", default)).Crushing!.CoefficientPercent);
+        var unknown=(await service.LoadAsync(1,"C",default)).Crushing!;
+        Assert.Equal(100,unknown.CoefficientPercent);Assert.Equal(CoefficientSource.Unknown,unknown.Source);
     }
 }

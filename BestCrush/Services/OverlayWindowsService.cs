@@ -48,6 +48,17 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
     public Action? OpenMain { get; set; }
     public IReadOnlyCollection<OverlayWindowView> Windows => _windows.Values;
     public OverlayWindowView? Get(string id) => _windows.GetValueOrDefault(id);
+    public void RefreshFoodPopups(PetFoodMarketSnapshot snapshot)=>Dispatch(()=>
+    {
+        bool changed=false;
+        foreach(var view in _windows.Values.Where(view=>view.Popup?.FoodLots is not null).ToArray())
+        {
+            var popup=view.Popup!;
+            if(popup.MarketServer==snapshot.Server && snapshot.Rows.FirstOrDefault(row=>row.Food.Id==popup.FoodLots!.Food.Id) is {} row && !ReferenceEquals(row,popup.FoodLots))
+            {view.Popup=popup with{FoodLots=row};changed=true;}
+        }
+        if(changed)Changed?.Invoke();
+    });
     public bool ContainsScreenPoint(int x,int y)
     {
 #if WINDOWS
@@ -61,18 +72,19 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
     {
         workspace.ShowRequested -= Show; workspace.ShowRequested += Show;
         workspace.Changed -= RefreshCurrentPopups;workspace.Changed += RefreshCurrentPopups;
-        workspace.ModuleRequested += _ => Dispatch(() => OpenMain?.Invoke());
+        workspace.ModuleRequested -= OpenRequestedModule;workspace.ModuleRequested += OpenRequestedModule;
         workspace.Initialize();Show(WorkspaceOverlayKind.Control);
-        _visibilityTimer=Application.Current?.Dispatcher.CreateTimer();
+        _visibilityTimer?.Stop();_visibilityTimer=Application.Current?.Dispatcher.CreateTimer();
         if(_visibilityTimer is not null){_visibilityTimer.Interval=TimeSpan.FromMilliseconds(250);_visibilityTimer.Tick+=(_,_)=>RefreshContextVisibility();_visibilityTimer.Start();}
     }
+    private void OpenRequestedModule(string _) => Dispatch(() => OpenMain?.Invoke());
     public void Show(WorkspaceOverlayKind kind) => Dispatch(()=>
     {
         var id=kind.ToString();
         if(!_windows.TryGetValue(id,out var view))
         {
             view=new(){Id=id,Kind=kind,Title=Title(kind)};_windows.Add(id,view);
-            Create(view);
+            try{Create(view);}catch{_windows.Remove(id);throw;}
         }
         ShowWindow(view,true);
         workspace.RefreshModule(kind);
@@ -119,6 +131,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
     });
     public void ToggleAll() => Dispatch(()=>
     {
+        Show(WorkspaceOverlayKind.Control);
         var visible=_windows.Values.Where(w=>w.Visible && w.Kind!=WorkspaceOverlayKind.Control).ToArray();
         if(visible.Length>0)
         { _hidden.Clear();foreach(var w in visible){_hidden.Add(w.Id);ShowWindow(w,false);} }
@@ -136,7 +149,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
     }
     private async Task OpenAfterDelayAsync(string parent,OverlayPopup popup,CancellationToken token)
     {
-        try{await Task.Delay(800,token);await MainThread.InvokeOnMainThreadAsync(()=>OpenPopup(parent,popup));}
+        try{await Task.Delay(800,token);await MainThread.InvokeOnMainThreadAsync(()=>{if(!token.IsCancellationRequested && _hoverKey==popup.Key)OpenPopup(parent,popup);});}
         catch(OperationCanceledException){}
     }
     public void OpenPopup(string parent,OverlayPopup popup)
@@ -161,7 +174,16 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
     {
         await Task.Delay(400);
         await MainThread.InvokeOnMainThreadAsync(()=>{
-            if(view.Kind==WorkspaceOverlayKind.Popup && !view.Pinned && !view.Hovered && !view.ParentHovered)Close(view.Id);
+            if(!ReferenceEquals(Get(view.Id),view))return;
+            if(view.Kind==WorkspaceOverlayKind.Popup && !view.Pinned && !view.Hovered && !view.ParentHovered)
+            {
+#if WINDOWS
+                if(view.App is {} app && GetCursorPos(out var point) && point.X>=app.Position.X && point.Y>=app.Position.Y &&
+                    point.X<app.Position.X+app.Size.Width && point.Y<app.Position.Y+app.Size.Height)
+                {_=CloseAfterLeaveAsync(view);return;}
+#endif
+                Close(view.Id);
+            }
         });
     }
     public void Close(string id)
@@ -205,10 +227,10 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
             bool west=view.MotionEdge is 10 or 13 or 16,east=view.MotionEdge is 11 or 14 or 17;
             bool north=view.MotionEdge is 12 or 13 or 14,south=view.MotionEdge is 15 or 16 or 17;
             width=Math.Max(MinimumWidth(view.Kind),start.Width+(east?dx:west?-dx:0));
-            height=Math.Max(MinimumHeight(view.Kind),start.Height+(south?dy:north?-dy:0));
+            height=Math.Max(MinimumHeight(view),start.Height+(south?dy:north?-dy:0));
             if(west)left=start.X+start.Width-width;if(north)top=start.Y+start.Height-height;
         }
-        var bounds=layouts.ConstrainToVisibleScreen(new(left,top,width,height),MinimumWidth(view.Kind),MinimumHeight(view.Kind));
+        var bounds=layouts.ConstrainToVisibleScreen(new(left,top,width,height),MinimumWidth(view.Kind),MinimumHeight(view));
         if(view.MotionEdge==2 && (app.Position.X!=bounds.X || app.Position.Y!=bounds.Y))
             SetWindowPos(view.Handle,IntPtr.Zero,bounds.X,bounds.Y,0,0,0x0001|0x0004|0x0010|0x0200);
         else if(app.Position.X!=bounds.X || app.Position.Y!=bounds.Y || app.Size.Width!=bounds.Width || app.Size.Height!=bounds.Height)
@@ -239,6 +261,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
         _windows.Clear();
     });
     private static int MinimumWidth(WorkspaceOverlayKind kind) => kind switch { WorkspaceOverlayKind.Control => 340, WorkspaceOverlayKind.Runes => 240, _ => 320 };
+    internal static int MinimumHeight(OverlayWindowView view) => view.Popup?.LayoutKind is OverlayLayoutKind.PopupCoefficient or OverlayLayoutKind.PopupPurchase?84:MinimumHeight(view.Kind);
     private static int MinimumHeight(WorkspaceOverlayKind kind) => kind switch { WorkspaceOverlayKind.Control => 46, WorkspaceOverlayKind.Runes => 180, _ => 180 };
     private void Create(OverlayWindowView view,string? parent=null)
     {
@@ -257,14 +280,14 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
         };
 #endif
         var layout=layouts.GetValidatedLayout(LayoutKind(view),MinimumWidth(view.Kind),
-            MinimumHeight(view.Kind),true);
+            MinimumHeight(view),true);
 #if WINDOWS
         if(parent is not null && Get(parent)?.App is { } source)
-            layout=layouts.PlacePopupBeside(new(source.Position.X,source.Position.Y,source.Size.Width,source.Size.Height),layout);
+            layout=layouts.PlacePopupBeside(new(source.Position.X,source.Position.Y,source.Size.Width,source.Size.Height),layout,MinimumHeight(view));
 #endif
         var page=new ContentPage{Content=web,BackgroundColor=Colors.Transparent,Padding=0};
         var window=new Window(page){Title="BestCrush · "+view.Title,Width=layout.Width,Height=layout.Height,X=layout.X,Y=layout.Y,
-            MinimumWidth=MinimumWidth(view.Kind),MinimumHeight=MinimumHeight(view.Kind)};
+            MinimumWidth=MinimumWidth(view.Kind),MinimumHeight=MinimumHeight(view)};
         view.Window=window;
         window.Created+=(_,_)=>{
 #if WINDOWS
@@ -324,7 +347,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
 #if WINDOWS
         if(view.App is not { } popup || parent is null || Get(parent)?.App is not { } source)return;
         var placement=layouts.PlacePopupBeside(new(source.Position.X,source.Position.Y,source.Size.Width,source.Size.Height),
-            new(popup.Position.X,popup.Position.Y,popup.Size.Width,popup.Size.Height));
+            new(popup.Position.X,popup.Position.Y,popup.Size.Width,popup.Size.Height),MinimumHeight(view));
         popup.MoveAndResize(new RectInt32(placement.X,placement.Y,placement.Width,placement.Height));
 #endif
     }
@@ -390,12 +413,12 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
     public static string Title(WorkspaceOverlayKind kind)=>kind switch{
         WorkspaceOverlayKind.Profitability=>"Rentabilité",WorkspaceOverlayKind.Crush=>"Résultat du concassage",
         WorkspaceOverlayKind.Forgemaging=>"Forgemagie",WorkspaceOverlayKind.Breeding=>"Élevage",WorkspaceOverlayKind.Pets=>"Familiers",
-        WorkspaceOverlayKind.Runes=>"Classement runes",WorkspaceOverlayKind.Journey=>"Parcours",_=>"Panneau de contrôle"};
+        WorkspaceOverlayKind.Runes=>"Classement runes",WorkspaceOverlayKind.Foods=>"Nourritures",WorkspaceOverlayKind.Journey=>"Parcours",_=>"Panneau de contrôle"};
     private static OverlayLayoutKind LayoutKind(WorkspaceOverlayKind kind)=>kind switch{
         WorkspaceOverlayKind.Profitability=>OverlayLayoutKind.Profitability,WorkspaceOverlayKind.Crush=>OverlayLayoutKind.Crush,
         WorkspaceOverlayKind.Control=>OverlayLayoutKind.ControlBar,WorkspaceOverlayKind.Forgemaging=>OverlayLayoutKind.Forgemaging,
         WorkspaceOverlayKind.Breeding=>OverlayLayoutKind.Breeding,WorkspaceOverlayKind.Pets=>OverlayLayoutKind.Pets,
-        WorkspaceOverlayKind.Runes=>OverlayLayoutKind.Runes,WorkspaceOverlayKind.Popup=>OverlayLayoutKind.PopupDetails,_=>OverlayLayoutKind.Journey};
+        WorkspaceOverlayKind.Runes=>OverlayLayoutKind.Runes,WorkspaceOverlayKind.Foods=>OverlayLayoutKind.Foods,WorkspaceOverlayKind.Popup=>OverlayLayoutKind.PopupDetails,_=>OverlayLayoutKind.Journey};
     private static void Dispatch(Action action){if(MainThread.IsMainThread)action();else MainThread.BeginInvokeOnMainThread(action);}
 #if WINDOWS
     private static readonly WindowSubclassProc FrameProc=FrameMessage;

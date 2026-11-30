@@ -89,12 +89,11 @@ public sealed partial class EquipmentProfitabilityService(
     {
         HashSet<string> missingData = [];
 
-        CoefficientObservation? coefficient =
+        CoefficientObservation coefficient =
             await ResolveCoefficientAsync(
                 equipment,
                 serverName,
                 context,
-                missingData,
                 forceRefresh,
                 allowRemoteCoefficient
             );
@@ -189,11 +188,10 @@ public sealed partial class EquipmentProfitabilityService(
             }
         }
 
-        if (coefficient is null ||
-            (
+        if (
                 !includeUnpricedScenarios && itemCost is null &&
                 craftCost.TotalCost is null
-            ))
+            )
         {
             return new EquipmentProfitabilityResult(
                 equipment,
@@ -260,7 +258,7 @@ public sealed partial class EquipmentProfitabilityService(
             double value)
             in estimatedLines)
         {
-            if (value <= 0)
+            if (value <= 0 || !CrushingFocusRules.CanFocus(equipment, characteristic))
             {
                 continue;
             }
@@ -344,12 +342,11 @@ public sealed partial class EquipmentProfitabilityService(
         );
     }
 
-    private async Task<CoefficientObservation?>
+    private async Task<CoefficientObservation>
         ResolveCoefficientAsync(
             Equipment equipment,
             string serverName,
             EquipmentProfitabilityContext context,
-            HashSet<string> missingData,
             bool forceRefresh,
             bool allowRemoteCoefficient)
     {
@@ -358,13 +355,12 @@ public sealed partial class EquipmentProfitabilityService(
             out CoefficientObservation?
                 coefficient))
         {
-            return coefficient;
+            return CrushingCoefficient.Resolve(coefficient,equipment.DofusDbId,serverName);
         }
 
         if (!allowRemoteCoefficient)
         {
-            missingData.Add("Coefficient de brisage indisponible");
-            return null;
+            return CrushingCoefficient.Resolve(null,equipment.DofusDbId,serverName);
         }
 
         DofocusItem detailedItem;
@@ -379,11 +375,7 @@ public sealed partial class EquipmentProfitabilityService(
         }
         catch
         {
-            missingData.Add(
-                "Coefficient de brisage indisponible"
-            );
-
-            return null;
+            return CrushingCoefficient.Resolve(null,equipment.DofusDbId,serverName);
         }
 
         DofocusCoefficientRecord? dofocusCoefficient =
@@ -395,13 +387,9 @@ public sealed partial class EquipmentProfitabilityService(
                     record.LastUpdate)
                 .FirstOrDefault();
 
-        if (dofocusCoefficient is null)
+        if (dofocusCoefficient is null || CrushingCoefficient.IsUnknown(dofocusCoefficient.Coefficient))
         {
-            missingData.Add(
-                "Coefficient de brisage indisponible"
-            );
-
-            return null;
+            return CrushingCoefficient.Resolve(null,equipment.DofusDbId,serverName);
         }
 
         coefficient =

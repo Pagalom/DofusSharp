@@ -1,5 +1,6 @@
 using BestCrush.Domain.Models;
 using BestCrush.Models;
+using BestCrush.Domain.Services;
 
 namespace BestCrush.Services;
 
@@ -15,7 +16,12 @@ public sealed class OverlayEquipmentSearchState
     public string Text { get; set; } = "";
     public int? LevelMin { get; set; }
     public int? LevelMax { get; set; }
-    public long? JobId { get; set; }
+    public HashSet<long> JobIds { get; } = [];
+    public long? JobId
+    {
+        get => JobIds.Count == 1 ? JobIds.Single() : null;
+        set { JobIds.Clear(); if (value is { } id) JobIds.Add(id); }
+    }
     public HashSet<EquipmentType> Types { get; } = [];
     public HashSet<long> RuneIds { get; } = [];
     public RuneFilterMatchMode RuneMatchMode { get; set; }
@@ -32,7 +38,7 @@ public sealed class OverlayEquipmentSearchState
     public IReadOnlyList<Equipment> Results { get; private set; } = [];
     public IReadOnlyDictionary<long,OverlayEquipmentIndicators> Indicators {get;private set;} = new Dictionary<long,OverlayEquipmentIndicators>();
     public int VisibleCount { get; set; } = 20;
-    public int FilterCount => Types.Count + RuneIds.Count + (JobId.HasValue ? 1 : 0) + (LevelMin.HasValue ? 1 : 0) + (LevelMax.HasValue ? 1 : 0);
+    public int FilterCount => Types.Count + RuneIds.Count + JobIds.Count + (LevelMin.HasValue ? 1 : 0) + (LevelMax.HasValue ? 1 : 0);
     public string? IndicatorError {get;internal set;}
     internal long[] MissingIndicatorIds(IEnumerable<long>? additional=null)
     {lock(_gate)return Results.Take(VisibleCount).Select(item=>item.DofusDbId).Concat(additional??[]).Distinct()
@@ -57,7 +63,7 @@ public sealed class OverlayEquipmentSearchState
         lock (_gate)
         {
             _catalogue = items.Select(Lightweight).ToArray();
-            Runes = runes.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            Runes = runes.Where(r=>CrushingFocusRules.IsFilterRune(r.Name)).OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             CatalogueReady = true;
             Rebuild();
         }
@@ -80,14 +86,14 @@ public sealed class OverlayEquipmentSearchState
     {
         if (LevelMin is < 0 or > 200 || LevelMax is < 0 or > 200 || LevelMin > LevelMax)
         { Error = "Niveaux : 0 à 200, minimum ≤ maximum."; return; }
-        if (JobId.HasValue && Jobs?.ContainsJob(JobId.Value) != true)
+        if (JobIds.Any(job=>Jobs?.ContainsJob(job) != true))
         { Error = "Métier indisponible. Réessayez son chargement."; return; }
         lock (_gate)
         {
             Error = null;
             if (_moduleResultFilters is not null && !_moduleResultFilters.EquivalentTo(ExportFilters()))
             { _moduleResultFilters = null; Indicators=new Dictionary<long,OverlayEquipmentIndicators>(); }
-            _applied = new(Text.Trim(), LevelMin, LevelMax, JobId, Types.ToHashSet(),
+            _applied = new(Text.Trim(), LevelMin, LevelMax, JobIds.Order().ToArray(), Types.ToHashSet(),
                 Runes.Where(r => RuneIds.Contains(r.DofusDbId)).Select(r => r.Characteristic).Distinct().ToArray(), RuneMatchMode);
             VisibleCount = 20; ResultsOpen = true; FiltersOpen = false;
             Rebuild();
@@ -100,11 +106,11 @@ public sealed class OverlayEquipmentSearchState
     public CrushingSearchFilters ExportFilters() => new(Text,LevelMin,LevelMax,JobId,Types.Order().ToArray(),
         RuneIds.Order().Select(id=>Runes.FirstOrDefault(r=>r.DofusDbId==id) is {} rune
             ? new RuneFilterCriterion{DofusDbId=id,Characteristic=rune.Characteristic,RuneName=rune.Name}
-            : _importedRunes.FirstOrDefault(r=>r.DofusDbId==id)).OfType<RuneFilterCriterion>().ToArray(),RuneMatchMode);
+            : _importedRunes.FirstOrDefault(r=>r.DofusDbId==id)).OfType<RuneFilterCriterion>().Where(r=>CrushingFocusRules.IsFilterRune(r.RuneName)).ToArray(),RuneMatchMode) { JobIds=JobIds.Order().ToArray() };
     internal void ImportFilters(CrushingSearchFilters filters)
     {
-        Text=filters.Text;LevelMin=filters.LevelMin;LevelMax=filters.LevelMax;JobId=filters.JobId;
-        Types.Clear();Types.UnionWith(filters.Types);RuneIds.Clear();RuneIds.UnionWith(filters.Runes.Select(r=>r.DofusDbId));
+        Text=filters.Text;LevelMin=filters.LevelMin;LevelMax=filters.LevelMax;JobIds.Clear();JobIds.UnionWith(filters.SelectedJobIds);
+        Types.Clear();Types.UnionWith(filters.Types);RuneIds.Clear();RuneIds.UnionWith(filters.Runes.Where(r=>CrushingFocusRules.IsFilterRune(r.RuneName)).Select(r=>r.DofusDbId));
         _importedRunes=filters.Runes;RuneMatchMode=filters.RuneMatchMode;Error=null;
     }
     internal void UseModuleResults(IReadOnlyList<Equipment> results,IReadOnlyDictionary<long,OverlayEquipmentIndicators>? indicators=null)
@@ -114,7 +120,7 @@ public sealed class OverlayEquipmentSearchState
             bool first=_applied is null;
             var filters=ExportFilters();
             _moduleResultFilters=filters;
-            _applied=new(filters.Text.Trim(),filters.LevelMin,filters.LevelMax,filters.JobId,filters.Types.ToHashSet(),
+            _applied=new(filters.Text.Trim(),filters.LevelMin,filters.LevelMax,filters.SelectedJobIds,filters.Types.ToHashSet(),
                 filters.Runes.Select(r=>r.Characteristic).Distinct().ToArray(),filters.RuneMatchMode);
             Results=results;VisibleCount=Math.Max(20,VisibleCount);Error=null;AnalysisPending=false;
             Indicators=indicators??new Dictionary<long,OverlayEquipmentIndicators>();
@@ -141,7 +147,7 @@ public sealed class OverlayEquipmentSearchState
         Results = _catalogue.Where(e =>
             (query.Text.Length == 0 || e.Name.Contains(query.Text, StringComparison.CurrentCultureIgnoreCase)) &&
             (!query.Min.HasValue || e.Level >= query.Min) && (!query.Max.HasValue || e.Level <= query.Max) &&
-            (!query.Job.HasValue || Jobs?.Matches(e, query.Job.Value) == true) &&
+            (query.Jobs.Length == 0 || Jobs?.MatchesAny(e, query.Jobs) == true) &&
             (query.Types.Count == 0 || query.Types.Contains(e.Type)) && MatchesRunes(e, query))
             .OrderByDescending(e => e.Name.Equals(query.Text, StringComparison.CurrentCultureIgnoreCase))
             .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.DofusDbId).ToArray();
@@ -154,5 +160,5 @@ public sealed class OverlayEquipmentSearchState
         item.Characteristics = source.Characteristics.Select(c => new ItemCharacteristicLine(item, c.Characteristic, c.From, c.To)).ToArray();
         return item;
     }
-    private sealed record Query(string Text, int? Min, int? Max, long? Job, HashSet<EquipmentType> Types, Characteristic[] Runes, RuneFilterMatchMode Match);
+    private sealed record Query(string Text, int? Min, int? Max, long[] Jobs, HashSet<EquipmentType> Types, Characteristic[] Runes, RuneFilterMatchMode Match);
 }

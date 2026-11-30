@@ -94,7 +94,7 @@ public sealed class OverlayOwnedTargetTest
             var items=new ItemsService(db,null!,null!,null!,null!);var craft=new CraftCostService(prices);var settings=new Settings();
             using var provider=new ServiceCollection().AddSingleton(items).AddSingleton(prices).AddSingleton(coefficients)
                 .AddSingleton(craft).AddSingleton<IBestCrushSettingsProvider>(settings).AddSingleton(catalog).AddSingleton(store)
-                .AddSingleton(new ForgemagingDataService(db,prices,coefficients,settings))
+                .AddSingleton(new ForgemagingDataService(db,prices,coefficients))
                 .AddSingleton(new CrushService(database)).AddSingleton<EquipmentProfitabilityService>().BuildServiceProvider();
             var data=new OverlayWorkspaceService(provider.GetRequiredService<IServiceScopeFactory>(),servers,clients,stocks,null!,new(),NullLogger<OverlayWorkspaceService>.Instance);
             await data.FocusTooltipAsync(item);

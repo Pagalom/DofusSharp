@@ -2,6 +2,7 @@ using BestCrush.Overlay;
 using System.Threading.Channels;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
 
@@ -24,7 +25,8 @@ public sealed class OverlayService(
     MarketDataChangeNotifier marketDataChangeNotifier,
     MarketCaptureOverlayService marketCaptureOverlayService,
     OverlayControlBarService overlayControlBarService,
-    OverlayLayoutSettingsService overlayLayoutSettingsService)
+    OverlayLayoutSettingsService overlayLayoutSettingsService,
+    ILogger<OverlayService>? logger=null)
 {
     private OverlayWindowsService? _modern;
     private OverlayWorkspaceService? _workspace;
@@ -139,7 +141,7 @@ private bool _hasF7VisibilitySnapshot;
 
     public void Initialize()
     {
-        if (_modern is not null) return;
+        if (_modern is not null) {_modern.Show(WorkspaceOverlayKind.Control);return;}
         using var scope = serviceScopeFactory.CreateScope();
         _windowEquipmentState = scope.ServiceProvider.GetService<WindowScopedNetworkEquipmentState>();
         _dofusClientsState = scope.ServiceProvider.GetService<CurrentDofusClientsState>();
@@ -147,11 +149,18 @@ private bool _hasF7VisibilitySnapshot;
         _workspace = scope.ServiceProvider.GetRequiredService<OverlayWorkspaceService>();
         _modern.OpenMain = ActivateMainWindow;
         crushSessionService.AttachOverlays(_modern, _workspace);
-        _modern.Initialize();
+        try{_modern.Initialize();}
+        catch(Exception error)
+        {
+            _modern=null;
+            logger?.LogError(error,"Overlay initialization failed.");
+            throw;
+        }
 #if WINDOWS
         InstallKeyboardHook();
         InstallMouseHook();
 #endif
+        logger?.LogInformation("Overlay control bar initialized.");
     }
 
     public bool IsVisible
@@ -1052,7 +1061,7 @@ private bool _hasF7VisibilitySnapshot;
 
     public void RestoreOverlayLayoutsToDefaults()
     {
-        if (_modern is not null) { overlayLayoutSettingsService.ResetAll(); _modern.RestoreLayouts(); return; }
+        if (_modern is not null) { overlayLayoutSettingsService.ResetAll(); _modern.RestoreLayouts(); _modern.Show(WorkspaceOverlayKind.Control); return; }
         overlayLayoutSettingsService
             .ResetAll();
 

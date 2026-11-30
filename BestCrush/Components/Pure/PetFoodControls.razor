@@ -1,5 +1,4 @@
 <div class="pet-food-controls" aria-busy="@Busy.ToString().ToLowerInvariant()">
-    <label><input type="checkbox" checked="@UseStocks" @onchange="args=>UseStocksChanged.InvokeAsync(args.Value is true)" /> Utiliser mes stocks</label>
     <div class="pet-food-arrows" role="group" aria-label="Choisir la nourriture">
         <button type="button" title="Revenir au meilleur aliment" aria-label="Revenir au meilleur aliment" disabled="@(Busy || SkippedCount==0)" @onclick="ResetRequested"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
         <button type="button" disabled="@(Busy || SkippedCount==0)" title="Aliment précédent" aria-label="Aliment précédent" @onclick="PreviousRequested"><i class="bi bi-arrow-left" aria-hidden="true"></i></button>

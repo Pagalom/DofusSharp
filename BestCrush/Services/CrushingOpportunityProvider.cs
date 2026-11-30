@@ -1,10 +1,10 @@
-﻿using BestCrush.Domain.Models;
+using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
 
 namespace BestCrush.Services;
 
 public sealed class CrushingOpportunityProvider(EquipmentProfitabilityService profitability,
-    MarketPriceService prices, IBestCrushSettingsProvider settings) : IOpportunityProvider
+    MarketPriceService prices) : IOpportunityProvider
 {
     public string Origin => "concassage";
     public async Task<IReadOnlyList<EconomicOpportunity>> EvaluateAsync(OpportunityScanContext context, CancellationToken cancellationToken)
@@ -14,15 +14,9 @@ public sealed class CrushingOpportunityProvider(EquipmentProfitabilityService pr
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (plan.Product is not Equipment equipment) continue;
-            context.Market.Coefficients.TryGetValue(equipment.DofusDbId,out var coefficient);
-            if (coefficient is null)
-            {
-                result.Add(new(Origin,"Fabriquer puis concasser",context.Server,plan,null,
-                    new(plan.Observations.Distinct().ToArray()),["Coefficient de concassage local manquant"]));
-                continue;
-            }
             var calculation = await profitability.CalculateAsync(equipment,context.Server,context.Market,
-                includeThresholds:false);
+                includeThresholds:false,allowRemoteCoefficient:false);
+            var coefficient=calculation.Coefficient;
             EconomicOpportunity? best = null;
             foreach (var scenario in calculation.Scenarios)
             {
@@ -30,7 +24,7 @@ public sealed class CrushingOpportunityProvider(EquipmentProfitabilityService pr
                 var values = yields.Select(x=>prices.CalculateValue(x.Key.DofusDbId,x.Value*plan.Quantity,context.Market.RunePrices)).ToArray();
                 // A partially priced focus must never outrank a fully valued strategy.
                 if (yields.Length==0 || values.Any(x=>x is null)) continue;
-                double revenue = values.Sum(x=>x!.Value.Value) * settings.CrushValueMultiplier;
+                double revenue = values.Sum(x=>x!.Value.Value) * RuneSaleValuation.NetMultiplier;
                 if (!double.IsFinite(revenue) || revenue<0) continue;
                 var candidate = new EconomicOpportunity(Origin,"Fabriquer puis concasser",context.Server,plan,revenue,
                     new(plan.Observations.Concat(values.SelectMany(x=>x!.Value.UsedObservations)).Distinct().ToArray(),coefficient),

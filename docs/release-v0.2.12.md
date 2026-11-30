@@ -1,0 +1,6 @@
+- Nouvel overlay Nourritures : classement, masquage, plafonds par lot et budget synchronisé.
+- Indicateurs « nb lvl100 » / « prix lvl100 » mémorisés et aliment sélectionné partagé entre page et overlays.
+- Valeur des runes harmonisée sur le prix unitaire le plus bas, avec 2 % de taxe de mise en vente.
+- Coefficient inconnu calculé à 100 %, affiché en gris entre crochets.
+- Filtres à plusieurs métiers ; Pa/Ra retirées des filtres et focus interdits sur Chasse et les exos.
+- Overlays fiabilisés, popups compacts et infobulles persistantes. « Achat → vente » retiré pour les équipements dans l’overlay.

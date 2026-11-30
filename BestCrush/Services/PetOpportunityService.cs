@@ -28,8 +28,10 @@ public sealed record PetOpportunityReport(string Server,IReadOnlyList<PetAssessm
     public IReadOnlyList<BreedingPriceCheck> PetPriceChecks {get;init;}=[];
     public IReadOnlySet<long> KnownFoodExperienceItems {get;init;}=new HashSet<long>();
     public PetFoodValue? BestFoodValue { get; init; }
+    public IReadOnlyList<PetFoodMarketRow> FoodRows {get;init;}=[];
     public IReadOnlyDictionary<long,string> FoodPriceTooltips { get; init; } = new Dictionary<long,string>();
-    public string FoodPriceTooltip(long id) => FoodPriceTooltips.GetValueOrDefault(id) ?? "Aucun prix connu";
+    public string FoodPriceTooltip(long id) => FoodRows.FirstOrDefault(row=>row.Food.Id==id)?.LotTooltip
+        ?? FoodPriceTooltips.GetValueOrDefault(id) ?? "Aucun prix connu";
     public IReadOnlyList<PetAssessment> OverlayPurchases { get; init; } = [];
     public IReadOnlySet<long> RelevantPriceItems { get; init; } = new HashSet<long>();
     public bool AnalysisComplete { get; init; } = true;
@@ -40,7 +42,7 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
     ActivityCatalogService catalog,LiveStockService liveStock,CurrentServerState servers,
     CurrentWindowProfessionsState professions,GlobalSalesRepository history,ILogger<PetOpportunityService> logger,
     PetFoodCatalogService? foodCatalog=null, BestCrushSettingsService? settings=null,
-    PetFoodPreferences? foodPreferences=null)
+    PetFoodPreferences? foodPreferences=null,PetFoodMarketService? foodMarket=null)
 {
     private string? _nutritionKey;
     private PetNutritionCache _nutritionCache=new();
@@ -55,7 +57,9 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
         if (publish is not null) await publish(overview);
         token.ThrowIfCancellationRequested();
         var species=(await catalog.GetPetSpeciesAsync(token)).ToDictionary(pet=>pet.Id);
-        var foods=foodCatalog is null ? await catalog.GetPetFoodsAsync(token) : await foodCatalog.GetFoodsAsync(token);
+        var foodSnapshot=foodMarket is null?null:await foodMarket.LoadAsync(server,token);
+        var foods=foodSnapshot is not null?foodSnapshot.Rows.Where(row=>row.Food.Experience>0).Select(row=>row.Food).ToArray()
+            :foodCatalog is null ? await catalog.GetPetFoodsAsync(token) : await foodCatalog.GetFoodsAsync(token);
         var knownFoodExperienceItems=foods.Where(food=>double.IsFinite(food.Experience) && food.Experience>0).Select(food=>food.Id).ToHashSet();
         foods=foods.Where(food=>!foodSelection.Skipped.Contains(food.Id)).ToArray();
         var source=window is { } stockWindow ? liveStock.ForWindow(stockWindow) : null;
@@ -65,8 +69,7 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
             .Where(item=>item.ItemId<=long.MaxValue).GroupBy(item=>(long)item.ItemId)
             .ToDictionary(group=>group.Key,group=>group.Aggregate(BigInteger.Zero,(sum,item)=>sum+item.Quantity));
         var inventory=Stock("inventory");var bank=Stock("bank");
-        var stock=foodSelection.PlanningStock(inventory.Concat(bank).GroupBy(pair=>pair.Key)
-            .ToDictionary(group=>group.Key,group=>group.Aggregate(BigInteger.Zero,(sum,pair)=>sum+pair.Value)));
+        IReadOnlyDictionary<long,BigInteger> stock=new Dictionary<long,BigInteger>();
         var owned=containers.SelectMany(c=>c.Items.Where(item=>item.ItemId<=long.MaxValue && species.ContainsKey((long)item.ItemId))
                 .Select(item=>new OwnedPet(species[(long)item.ItemId],item.Uid,item.Quantity,c.Container,
                     PetMarketDecoder.Read(item.EffectWire,(ulong)species[(long)item.ItemId].TypeId)))).ToArray();
@@ -93,7 +96,7 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
         var pricing=new MarketPriceService(db,priority);
         async Task<IReadOnlyDictionary<(long,int),MarketPriceObservation>> Quotes(MarketObjectType type) =>
             await pricing.GetLatestObservationsForServerAsync(type,server,token,excludeUnavailableLots:true);
-        var all=new EquipmentProfitabilityContext{ResourcePrices=await Quotes(MarketObjectType.Resource),
+        var all=foodSnapshot?.Market??new EquipmentProfitabilityContext{ResourcePrices=await Quotes(MarketObjectType.Resource),
             RunePrices=await Quotes(MarketObjectType.Rune),EquipmentPrices=await Quotes(MarketObjectType.Equipment),Coefficients=[]};
         var now=DateTimeOffset.UtcNow;
         Dictionary<(long,int),MarketPriceObservation> Usable(IReadOnlyDictionary<(long,int),MarketPriceObservation> quotes) =>
@@ -122,13 +125,17 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
                 owned.Any(row=>row.Species.Id==pet.Id) ? "Comparer un familier possédé par niveau" : "Comparer achat et revente par niveau"));
             if (!demand.ContainsKey(pet.Id)) checks.Add(new(pet.Id,pet.Name,null,"Ouvrir le Cours du marché pour relever les volumes globaux"));
         }
-        long? budget = settings?.ProductionBudgetKamas is > 0 and var amount ? amount : null;
+        long? budget = settings?.PetFoodBudgetKamas;
         // Reuse the resolved J/M quotes already loaded for this server; no extra queries or nutrition calculations.
         var foodPriceTooltips=market.ResourcePrices.Values.Concat(market.RunePrices.Values).Concat(market.EquipmentPrices.Values)
             .Where(q=>knownFoodExperienceItems.Contains(q.DofusDbId) && q.Quantity is 1 or 10 or 100 or 1000)
             .GroupBy(q=>q.DofusDbId).ToDictionary(g=>g.Key,g=>string.Join(Environment.NewLine,
                 g.OrderBy(q=>q.Quantity).Select(q=>$"×{q.Quantity:N0} : {q.Price:N0} K")));
-        overview=overview with {BestFoodValue=BestFoodValue(foods,market,budget),FoodPriceTooltips=foodPriceTooltips};
+        var foodRows=foodSnapshot?.Rows??[];
+        var selected=foodSelection.Resolve(foodRows);
+        var foodValue=selected is not null?new PetFoodValue(selected.Food,selected.UnitQuote?.Price??0,selected.UnitQuote?.Quantity??1)
+            {ObservedAtUtc=selected.UnitQuote?.ObservedAtUtc,MarketRow=selected}:BestFoodValue(foods,market);
+        overview=overview with {BestFoodValue=foodValue,FoodPriceTooltips=foodPriceTooltips,FoodRows=foodRows};
         var priceItems=foods.Select(f=>(f.Id,f.Name,f.MarketType)).Concat(viableRecipes.SelectMany(r=>r.Ingredients)
             .Select(i=>(Id:i.ItemId,i.Name,i.MarketType))).DistinctBy(i=>(i.Id,i.MarketType));
         var foodPriceChecks=priceItems.Select(item=>
@@ -139,9 +146,9 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
             return old is null ? null : new BreedingPriceCheck(item.Id,item.Name,old.ObservedAtUtc,"Actualiser le prix · dernier relevé conservé dans le calcul");
         }).OfType<BreedingPriceCheck>().OrderByDescending(c=>stock.GetValueOrDefault(c.ItemId)>0)
             .ThenBy(c=>c.LastObserved).ToArray();
-        string nutritionKey=PetNutritionCache.Fingerprint(foods,viableRecipes,stock,market);
+        string nutritionKey=$"{foodValue?.Food.Id}:"+PetNutritionCache.Fingerprint(foods,viableRecipes,stock,market);
         if (_nutritionKey!=nutritionKey) { _nutritionKey=nutritionKey;_nutritionCache=new(); }
-        var planner=new PetFoodPlanner(pricing,foods,viableRecipes,stock,market,_nutritionCache);
+        var planner=new PetFoodPlanner(pricing,foodValue is {} selectedFood?[selectedFood.Food]:[],viableRecipes,stock,market,_nutritionCache);
         var own=await Task.Run(()=>owned.Select(pet=>Assess(pet.Species,pet,null,
             petQuotes.GetValueOrDefault(pet.Species.Id) ?? [],planner,demand.GetValueOrDefault(pet.Species.Id),token)).ToArray(),token);
         if (publish is not null) await publish(overview with { Owned=own,OwnedAnalysisComplete=true });
@@ -165,8 +172,7 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
                     .Select(offer=>Assess(pet,null,offer,offers,planner,demand.GetValueOrDefault(pet.Id),token)).ToArray();
                 if(reviewPrice)priceReviewPlans.AddRange(candidates);
                 if(!hasDemand)continue;
-                var profitable=candidates.Where(option=>option.Best?.Margin>0 && option.Best.RemainingListings is >0 &&
-                    (budget is null || option.AcquisitionCost + option.Best.Nutrition.CashRequired <= budget)).ToArray();
+                var profitable=candidates.Where(option=>option.Best?.Margin>0 && option.Best.RemainingListings is >0).ToArray();
                 overlayPurchases.AddRange(profitable.GroupBy(option=>option.Purchase!.Level).Select(group=>group.MaxBy(option=>option.Best!.Margin)!));
                 if (profitable.MaxBy(option=>option.Best!.Margin) is { } best)
                     purchases.Add(best);
@@ -185,14 +191,9 @@ internal sealed partial class PetOpportunityService(IDbContextFactory<BestCrushD
         var relevant = relevantPets.Select(p => p.Species.Id).ToHashSet();
         var ownedIds = report.Owned.Select(p => p.Species.Id).ToHashSet();
 
-        var affordable = report.Purchases.Select(p =>
-        {
-            long perPet = p.AcquisitionCost + (p.Best?.Nutrition.CashRequired ?? 0);
-            return budget is { } available && p.Best is { } best && perPet > 0
-                ? p with { Best = best with { RemainingListings = Math.Min(best.RemainingListings ?? long.MaxValue, available / perPet) } } : p;
-        }).Where(p => p.Best?.RemainingListings is > 0).ToArray();
+        var affordable = report.Purchases.Where(p => p.Best?.RemainingListings is > 0).ToArray();
         report = report with { Purchases = affordable, BudgetKamas = budget,
-            BestFoodValue=overview.BestFoodValue,FoodPriceTooltips=overview.FoodPriceTooltips,
+            BestFoodValue=overview.BestFoodValue,FoodPriceTooltips=overview.FoodPriceTooltips,FoodRows=foodRows,
             FoodPriceChecks=foodPriceChecks,KnownFoodExperienceItems=knownFoodExperienceItems,
             OwnedChecks=overview.OwnedChecks,
             RelevantPriceItems=species.Keys.Concat(foods.Select(f=>f.Id)).Concat(recipes.SelectMany(r=>r.Ingredients).Select(i=>i.ItemId)).ToHashSet(),

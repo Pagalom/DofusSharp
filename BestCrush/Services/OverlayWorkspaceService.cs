@@ -144,7 +144,8 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
                     {Freshness=buy is not null?DataFreshness.Fresh:DataFreshness.Stale});
             if(purchaseDetails.Count==0)purchaseDetails.Add(new(item.Name,1,buy,buy,null,buy is null,item.DofusDbId));
             var value=new ProfitabilityOverlaySnapshot(item,server,rollLabel,crushing,buy,craft,sale?.Value,
-                ingredients,checks,runeChecks,fmCost,fmKnown){FocusId=focusId,PurchaseDetails=purchaseDetails,WasCrushed=_wasCrushed};
+                ingredients,checks,runeChecks,fmCost,fmKnown){FocusId=focusId,PurchaseDetails=purchaseDetails,WasCrushed=_wasCrushed,
+                HasExo=item is Equipment eq && CrushingFocusRules.HasExo(eq,roll ?? eq.Characteristics.ToDictionary(l=>l.Characteristic,l=>(l.From+l.To)/2.0))};
             if (revision != Volatile.Read(ref _revision)) return;
             Profitability=value;
             if(reset || _selectionFocusId!=value.FocusId) Selection.Reset(value,origin);else Selection.Refresh(value);
@@ -154,8 +155,8 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
         { if (revision==Volatile.Read(ref _revision)) Error="Calcul indisponible"; logger.LogWarning(ex,"Overlay profitability failed"); }
         finally { _calculationGate.Release();if(revision==Volatile.Read(ref _revision)) {Loading=false;Notify();} }
     }
-    public void ChooseRoute(OverlayRoute route) { Selection.SelectRoute(route);Notify(); }
-    public void ChooseFocus(Characteristic? focus) { Selection.SelectFocus(focus);Notify(); }
+    public void ChooseRoute(OverlayRoute route) { if (Profitability?.AvailableRoutes.Contains(route) != true) return; Selection.SelectRoute(route);Notify(); }
+    public void ChooseFocus(Characteristic? focus) { if (focus is { } stat && (Profitability?.Item is not Equipment eq || !CrushingFocusRules.CanFocus(eq,stat))) return; Selection.SelectFocus(focus);Notify(); }
     public void Notify() => Changed?.Invoke();
     public void Request(WorkspaceOverlayKind kind) => ShowRequested?.Invoke(kind);
     private void PriceChanged(object? sender,MarketDataChangedEventArgs args)

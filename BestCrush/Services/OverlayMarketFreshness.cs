@@ -5,6 +5,10 @@ namespace BestCrush.Services;
 
 public sealed record OverlayMarketIndicator(string Key,string Title,string Icon,IReadOnlyList<OverlayPriceLine> Lines,bool Applicable=true)
 {
+    public bool IsDofocus => Key=="coefficient" && Lines.Any(line=>line.IsDofocus);
+    public bool IsUnknownCoefficient => Key=="coefficient" && Lines.Any(line=>line.IsUnknownCoefficient);
+    public string HoverValue => Key=="runes" ? "" : Key=="coefficient" ? Lines.FirstOrDefault()?.DisplayValue??"—"
+        : Lines.Count>0 && Lines.All(line=>line.Total is not null) ? $"{Lines.Sum(line=>line.Total!.Value):N0} K" : "—";
     public DataFreshness? Freshness => !Applicable ? null : Lines.Count==0 ? DataFreshness.Stale
         : Lines.Max(line=>line.CurrentFreshness??DataFreshness.Stale);
 }
@@ -34,9 +38,10 @@ public static class OverlayMarketFreshness
             {ObservedAtUtc=purchase?.ObservedAtUtc};
         var runes=calculation?.PotentialRunes.Select(rune=>Rune(rune,
             calculation.PotentialRuneUnitValues.TryGetValue(rune,out var value)?value:null)).ToArray()??[];
-        var coefficient=calculation?.Coefficient;
-        OverlayPriceLine coefficientLine=new(equipment.Name,null,null,Warning:coefficient is null,ItemId:equipment.DofusDbId)
-            {ObservedAtUtc=coefficient?.ObservedAtUtc,DisplayValue=coefficient is null?"—":$"{coefficient.CoefficientPercent:N2} %"};
+        var coefficient=CrushingCoefficient.Resolve(calculation?.Coefficient,equipment.DofusDbId,calculation?.Coefficient?.ServerName??"");
+        OverlayPriceLine coefficientLine=new(equipment.Name,null,null,Warning:coefficient.IsUnknown,ItemId:equipment.DofusDbId)
+            {ObservedAtUtc=coefficient.IsUnknown?null:coefficient.ObservedAtUtc,CoefficientSource=coefficient.Source,
+                DisplayValue=coefficient.IsUnknown?"[100 %]":$"{coefficient.CoefficientPercent:N2} %"};
         return new([
             new("craft","Craft","bi-tools",craft,craft.Length>0),
             new("purchase","Achat","bi-cart",[item]),

@@ -1197,31 +1197,7 @@ public sealed class OverlayPage : ContentPage
         FormattedString formatted =
             new();
 
-        formatted.Spans.Add(
-            new Span
-            {
-                Text = "Valeur ajustée (-",
-                TextColor = Colors.LightGreen
-            }
-        );
-
-        formatted.Spans.Add(
-            CreateCopyableSpan(
-                $"{scenario.DiscountPercent:0.##}",
-                FormatClipboardPercent(
-                    scenario.DiscountPercent
-                ),
-                Colors.LightGreen
-            )
-        );
-
-        formatted.Spans.Add(
-            new Span
-            {
-                Text = " %) : ",
-                TextColor = Colors.LightGreen
-            }
-        );
+        formatted.Spans.Add(new Span { Text = "Après taxe de mise en vente (2 %) : ", TextColor = Colors.LightGreen });
 
         formatted.Spans.Add(
             CreateCopyableSpan(
@@ -1612,11 +1588,11 @@ public sealed class OverlayPage : ContentPage
     private void SetCoefficientLine(
         CoefficientObservation? coefficient)
     {
-        if (coefficient is null)
+        if (coefficient is null || coefficient.IsUnknown)
         {
             SetFreshnessLine(
                 _coefficientLine,
-                "Coefficient : À scanner",
+                "Coefficient : [100 %]",
                 null
             );
 
@@ -1720,11 +1696,11 @@ public sealed class OverlayPage : ContentPage
         CoefficientObservation? coefficient =
             result?.Coefficient;
 
-        if (coefficient is null)
+        if (coefficient is null || coefficient.IsUnknown)
         {
-            _hoverTooltip.IsVisible =
-                false;
-
+            _hoverTooltipContent.Children.Clear();
+            _hoverTooltipContent.Children.Add(new Label{Text="INCONNUE",TextColor=Colors.LightGray,FontSize=12});
+            _hoverTooltip.IsVisible=true;
             return;
         }
 

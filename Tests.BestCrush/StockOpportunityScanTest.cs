@@ -93,8 +93,8 @@ public sealed class StockOpportunityScanTest
         await db.SaveChangesAsync();
         var priority=new TestDataPriorityProvider();var prices=new MarketPriceService(db,priority);
         var items=new ItemsService(db,null!,null!,null!,null!);
-        var profitability=new EquipmentProfitabilityService(items,new CrushService(database),new CoefficientService(db,priority),prices,new CraftCostService(prices),null!);
-        IOpportunityProvider[] providers=[new CraftOpportunityProvider(prices),new CrushingOpportunityProvider(profitability,prices,null!)];
+        var profitability=new EquipmentProfitabilityService(items,new CrushService(database),new CoefficientService(db,priority),prices,new CraftCostService(prices),Moq.Mock.Of<IBestCrushSettingsProvider>());
+        IOpportunityProvider[] providers=[new CraftOpportunityProvider(prices),new CrushingOpportunityProvider(profitability,prices)];
         var service=new StockOpportunityService(items,profitability,new StockCraftPlanner(prices),providers);
         var report=await service.ScanAsync(Source(),Server,2,default);
         report.SourceId.Should().Be("eni-session");report.RecipeCount.Should().Be(1);

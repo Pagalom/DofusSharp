@@ -59,16 +59,16 @@ public sealed class CrushOperationComparisonTest
             var second = Assert.IsType<CrushEquipmentComparison>(result.Equipments[1].Comparison);
             Assert.Equal(12, first.KnownFmCost);
             Assert.Equal(4, second.KnownFmCost);
-            Assert.Equal(301.15, first.EstimatedValue!.Value, 2);
-            Assert.Equal(282.15, first.ObtainedValue!.Value, 2);
-            Assert.Equal(-19, first.Difference!.Value, 2);
+            Assert.Equal(313.60, first.EstimatedValue!.Value, 2);
+            Assert.Equal(294, first.ObtainedValue!.Value, 2);
+            Assert.Equal(-19.60, first.Difference!.Value, 2);
             Assert.Equal(32, Assert.Single(first.Runes).Estimated);
             Assert.Equal(30, Assert.Single(first.Runes).Obtained);
             Assert.Equal(ForgemagingOutcome.Failure, Assert.Single(first.FmBreakdown).Outcome);
             Assert.Null(first.Margin);
             Assert.Equal(100, second.RecordedAcquisitionCost);
             Assert.NotNull(second.Margin);
-            Assert.Equal(170.15, (first with { RecordedAcquisitionCost = 100 }).Margin!.Value, 2);
+            Assert.Equal(182, (first with { RecordedAcquisitionCost = 100 }).Margin!.Value, 2);
         }
         finally { File.Delete(path); }
     }

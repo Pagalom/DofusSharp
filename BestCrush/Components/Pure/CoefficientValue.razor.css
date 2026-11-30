@@ -1,0 +1,6 @@
+.coefficient-value{position:relative;display:inline-block;cursor:default}.dofocus{color:#9ac8eb}
+.coefficient-tip{display:none;position:absolute;right:0;top:100%;padding-top:6px;z-index:1000;color:#f4f3ed;font-weight:400;text-align:left}
+.coefficient-value:hover>.coefficient-tip,.coefficient-value:focus-within>.coefficient-tip{display:block}
+.coefficient-tip-panel{display:flex;align-items:center;gap:7px;min-width:280px;max-width:360px;padding:12px;background:#222e34;border:1px solid #506461;border-radius:6px;box-shadow:0 3px 9px #0005;font-size:11px;line-height:1.4}
+.coefficient-name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.coefficient-tip strong{white-space:nowrap;font-size:11px}
+.unknown{color:#a6acad}

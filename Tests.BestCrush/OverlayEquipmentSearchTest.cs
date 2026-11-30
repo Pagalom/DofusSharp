@@ -80,7 +80,9 @@ public sealed class OverlayEquipmentSearchTest
         using var bootstrap=new ServiceCollection().BuildServiceProvider();var data=Data(bootstrap);
         data.EquipmentSearch.Load([Item(1,"Anneau A",100,EquipmentType.Ring)],Runes);data.EquipmentSearch.LoadJobs([new(16,"Bijoutier",[1])]);
         data.EquipmentSearch.Apply();data.EquipmentSearch.FiltersOpen=true;
-        using var provider=new ServiceCollection().AddLogging().AddSingleton(data).BuildServiceProvider();
+        using var provider=new ServiceCollection().AddLogging().AddSingleton(data)
+            .AddSingleton(new OverlayWindowsService(data,new OverlayLayoutSettingsService(Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json"))))
+            .BuildServiceProvider();
         await using var renderer=new HtmlRenderer(provider,provider.GetRequiredService<ILoggerFactory>());
         async Task<string> Html()=>await renderer.Dispatcher.InvokeAsync(async()=>WebUtility.HtmlDecode((await renderer.RenderComponentAsync<ProfitabilitySearch>()).ToHtmlString()));
         var filters=await Html();Assert.Contains("img/dofus/jobs/16.png",filters);Assert.Contains("title=\"Bijoutier\"",filters);Assert.Contains("title=\"Rune Fo\"",filters);

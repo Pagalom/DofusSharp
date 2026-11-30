@@ -2,9 +2,10 @@
 @using BestCrush.Components.Pure
 
 <section class="pet-market-overlay" aria-label="Achats et nourriture des familiers">
-    <PetFoodSelector PriceTooltip="@(Report?.BestFoodValue is {} foodValue ? Report.FoodPriceTooltip(foodValue.Food.Id) : null)" Value="Report?.BestFoodValue" Loading="@(Report is null || !Report.AnalysisComplete)" ContextKey="@Report?.Server"
+    <PetFoodSelector Stock="Report?.Stock" PriceTooltip="@(Report?.BestFoodValue is {} foodValue ? Report.FoodPriceTooltip(foodValue.Food.Id) : null)" Value="Report?.BestFoodValue" Loading="@(Report is null || !Report.AnalysisComplete)" ContextKey="@Report?.Server"
         UseStocks="UseStocks" SkippedCount="SkippedFoods" UseStocksChanged="UseStocksChanged" NextRequested="NextFoodRequested"
         PreviousRequested="PreviousFoodRequested" ResetRequested="ResetFoodsRequested" />
+    <PetFoodBudget />
     <nav class="pet-copy-tools" aria-label="Listes à actualiser">
         <button disabled="@(Report?.PetPriceChecks.Count is not >0)" aria-label="Copier les prix des familiers à actualiser"
             title="@($"Prix familier ({Report?.PetPriceChecks.Count??0})")" @onclick="CopyPetPrices">

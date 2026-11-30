@@ -1,0 +1,15 @@
+@using BestCrush.Services
+@inject OverlayWindowsService Host
+<span class="food-ceiling @(Row?.OverBudget==true?"over-budget":null)" tabindex="0"
+    @onclick:stopPropagation="true"
+    data-bs-toggle="@(WindowId is null?"tooltip":null)" data-bs-html="true" data-bs-custom-class="food-lot-tooltip" data-bs-title="@LotHtml"
+    @onpointerenter="Hover" @onpointerleave="Leave">⤒ @(Row?.UnitCeiling is {} price?$"{price:0.####} K/u":"—")</span>
+@code {
+    [Parameter] public PetFoodMarketRow? Row {get;set;}
+    [CascadingParameter(Name="OverlayWindowId")] public string? WindowId {get;set;}
+    private string Key=>$"food-lots:{Row?.Server}:{Row?.Food.Id}";
+    private string LotHtml=>Row is {} row?"<div class=food-lot-tip><div><span>Lot</span><span>Prix</span><span>⤒</span></div>"+
+        string.Concat(row.Lots.Select(q=>$"<div><span>×{q.Quantity:N0}</span><span>{q.Price:N0} K</span><span>{(row.Ceiling(q.Quantity) is {} cap?$"{cap:N0} K":"—")}</span></div>"))+"</div>":"Aucun prix connu";
+    private void Hover(){if(WindowId is {} id && Row is {} row)Host.HoverPopup(id,new(Key,row.Food.Name,[]){FoodLots=row,MarketServer=row.Server});}
+    private void Leave()=>Host.LeavePopup(Key);
+}

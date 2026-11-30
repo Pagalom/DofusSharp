@@ -13,6 +13,7 @@ public sealed partial class OverlayWorkspaceService
     public PetOpportunityReport? PetReport => _pets;
     public bool PetAnalysisLoading => Volatile.Read(ref _petLoading)!=0;
     public bool PetServerKnown => ActiveGameServer is not null;
+    public string? PetMarketServer => ActiveGameServer;
     public string? PetError {get;private set;}
     private long _petRevision;
     private DateTime _petRetryAfter;

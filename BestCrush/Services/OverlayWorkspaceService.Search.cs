@@ -46,7 +46,7 @@ public sealed partial class OverlayWorkspaceService
     }
     private async Task ApplySharedCrushingSearchAsync(CrushingSearchUpdate update)
     {
-        await PrepareEquipmentSearchAsync(update.Filters.JobId.HasValue);
+        await PrepareEquipmentSearchAsync(update.Filters.SelectedJobIds.Length > 0);
         if(!string.Equals(update.Server,ActiveGameServer,StringComparison.OrdinalIgnoreCase) ||
             CrushingSearch.ForServer(update.Server)?.Version!=update.Version || !EquipmentSearch.CatalogueReady)return;
         var current=CrushingSearch.ForServer(update.Server);

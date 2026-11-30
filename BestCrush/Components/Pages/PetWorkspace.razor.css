@@ -2,3 +2,6 @@
 .pet-tabs button{border:0;background:transparent;color:var(--bs-body-color);padding:.8rem .25rem;border-bottom:3px solid transparent;display:flex;gap:.5rem;align-items:center}
 .pet-tabs button.is-selected{border-bottom-color:var(--bs-primary);font-weight:700}
 .pet-tabs small{font-weight:400;opacity:.7}
+.pet-food-overview{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,min(680px,58%));gap:24px;align-items:start;margin-bottom:16px}
+.pet-food-settings,.pet-food-ranking{min-width:0}.pet-food-ranking summary{margin-bottom:5px;cursor:pointer}
+@media(max-width:1050px){.pet-food-overview{grid-template-columns:minmax(0,1fr)}.pet-food-ranking{width:100%;max-width:680px}}

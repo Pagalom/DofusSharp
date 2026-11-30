@@ -4,7 +4,7 @@ using BestCrush.Network.Protocol;
 
 namespace BestCrush.Services;
 
-public enum WorkspaceOverlayKind { Profitability, Crush, Forgemaging, Breeding, Pets, Journey, Control, Popup, Runes }
+public enum WorkspaceOverlayKind { Profitability, Crush, Forgemaging, Breeding, Pets, Journey, Control, Popup, Runes, Foods }
 public enum OverlayAcquisition { Purchase, Craft }
 public enum OverlayRoute { PurchaseSale, PurchaseCrush, CraftSale, CraftCrush }
 public sealed record OverlayPriceLine(string Name, double? Quantity, double? Total, double? Unit = null,
@@ -15,6 +15,10 @@ public sealed record OverlayPriceLine(string Name, double? Quantity, double? Tot
     public DateTime? ObservedAtUtc { get; init; }
     public DataFreshness? Freshness { get; init; }
     public string? DisplayValue { get; init; }
+    public CoefficientSource? CoefficientSource { get; init; }
+    public bool IsDofocus => CoefficientSource == BestCrush.Domain.Models.CoefficientSource.DofocusInitial;
+    public bool IsUnknownCoefficient => CoefficientSource == BestCrush.Domain.Models.CoefficientSource.Unknown;
+    public string ObservationLabel => IsUnknownCoefficient ? "INCONNUE" : IsDofocus ? "Dofocus" : ObservedAtUtc?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "";
     public DataFreshness? CurrentFreshness => ObservedAtUtc is { } at ? PetDataFreshness.Price(at,DateTime.UtcNow) : Freshness ?? (Warning ? DataFreshness.Stale : null);
     public bool NeedsUpdate => CurrentFreshness != DataFreshness.Fresh;
 }
@@ -47,6 +51,7 @@ public sealed record OverlayModuleView(string Title, IReadOnlyList<OverlayAction
 public sealed record OverlayPopup(string Key, string Title, IReadOnlyList<OverlayPriceLine> Lines,
     ProfitabilityOverlaySnapshot? Comparison = null)
 {
+    public PetFoodMarketRow? FoodLots {get;init;}
     public long? MarketItemId {get;init;}
     public string? MarketGroup {get;init;}
     public string? MarketServer {get;init;}
@@ -59,7 +64,8 @@ public sealed record OverlayPopup(string Key, string Title, IReadOnlyList<Overla
         "craft" => OverlayLayoutKind.PopupCraft,
         "purchase" => OverlayLayoutKind.PopupPurchase,
         "checks" => OverlayLayoutKind.PopupPrices,
-        "runes" or "coefficient" => OverlayLayoutKind.PopupPrices,
+        "runes" => OverlayLayoutKind.PopupPrices,
+        "coefficient" => OverlayLayoutKind.PopupCoefficient,
         _ => OverlayLayoutKind.PopupDetails
     };
 }
@@ -72,6 +78,10 @@ public sealed record ProfitabilityOverlaySnapshot(IItem Item, string Server, str
     public Guid FocusId { get; init; }
     public bool WasCrushed { get; init; }
     public IReadOnlyList<OverlayPriceLine> PurchaseDetails { get; init; } = [];
+    public bool HasExo { get; init; }
+    public Characteristic? DefaultFocus => HasExo ? null : BestFocus?.FocusedCharacteristic;
+    public IEnumerable<OverlayRoute> AvailableRoutes => Enum.GetValues<OverlayRoute>()
+        .Where(route => route != OverlayRoute.PurchaseSale || Item is not Equipment);
     public bool ActualRollUnavailable => RollLabel == "Jet réel indisponible";
     public IReadOnlyList<OverlayPriceLine> Checks(OverlayRoute route) =>
         (route is OverlayRoute.CraftSale or OverlayRoute.CraftCrush?Ingredients:PurchaseChecks)
@@ -110,16 +120,17 @@ public sealed class OverlayProfitabilitySelection
     public bool ManualFocus { get; private set; }
     public void Reset(ProfitabilityOverlaySnapshot value, OverlayAcquisition? origin)
     {
-        ManualFocus = false; Focus = value.BestFocus?.FocusedCharacteristic;
+        ManualFocus = false; Focus = value.DefaultFocus;
         Route = origin == OverlayAcquisition.Craft ? OverlayRoute.CraftCrush : origin == OverlayAcquisition.Purchase
             ? OverlayRoute.PurchaseCrush : value.Craft is not null && (value.Purchase is null || value.Craft < value.Purchase)
                 ? OverlayRoute.CraftCrush : OverlayRoute.PurchaseCrush;
-        if (value.Crushing is null) Route = value.Craft is not null ? OverlayRoute.CraftSale : OverlayRoute.PurchaseSale;
+        if (value.Crushing is null) Route = value.Craft is not null ? OverlayRoute.CraftSale : value.Item is Equipment ? OverlayRoute.PurchaseCrush : OverlayRoute.PurchaseSale;
     }
     public void Refresh(ProfitabilityOverlaySnapshot value)
     {
-        if (!ManualFocus) Focus = value.BestFocus?.FocusedCharacteristic;
-        else if (value.Scenario(Focus) is null) { ManualFocus = false; Focus = value.BestFocus?.FocusedCharacteristic; }
+        if (!value.AvailableRoutes.Contains(Route)) Route = OverlayRoute.PurchaseCrush;
+        if (!ManualFocus) Focus = value.DefaultFocus;
+        else if (value.Scenario(Focus) is null) { ManualFocus = false; Focus = value.DefaultFocus; }
     }
     public void SelectRoute(OverlayRoute route) => Route = route;
     public void SelectFocus(Characteristic? focus) { Focus = focus; ManualFocus = true; }

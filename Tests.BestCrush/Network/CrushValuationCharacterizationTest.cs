@@ -31,7 +31,7 @@ public sealed class CrushValuationCharacterizationTest
     }
 
     [Fact]
-    public void SixteenViRunesUseTenLotPlusSixSinglesWithoutEstimation()
+    public void SixteenViRunesUseTheLowestUnitQuoteForAllSixteen()
     {
         var prices = Prices(
             Price(RuneId, 10, 1595, type: MarketObjectType.Rune),
@@ -39,20 +39,16 @@ public sealed class CrushValuationCharacterizationTest
 
         MarketValueResult? value = Value(16, prices);
         value.Should().NotBeNull();
-        value!.Value.Value.Should().Be(2368);
+        value!.Value.Value.Should().Be(2080);
         value.Value.IsEstimated.Should().BeFalse();
 
         IReadOnlyList<CrushSessionRuneLotLine> lots =
             Breakdown(16, prices);
-        lots.Should().HaveCount(2);
-        lots[0].Count.Should().Be(1);
-        lots[0].LotQuantity.Should().Be(10);
-        lots[0].LotPrice.Should().Be(1594);
+        lots.Should().ContainSingle();
+        lots[0].Count.Should().Be(16);
+        lots[0].LotQuantity.Should().Be(1);
+        lots[0].LotPrice.Should().Be(130);
         lots[0].IsEstimated.Should().BeFalse();
-        lots[1].Count.Should().Be(6);
-        lots[1].LotQuantity.Should().Be(1);
-        lots[1].LotPrice.Should().Be(129);
-        lots[1].IsEstimated.Should().BeFalse();
 
         lots.Sum(lot => (double)lot.Count * lot.LotPrice /
                           (lot.IsEstimated ? lot.LotQuantity : 1))
@@ -60,14 +56,16 @@ public sealed class CrushValuationCharacterizationTest
     }
 
     [Fact]
-    public void SmallerQuantityCannotUseThePriceOfALargerLot()
+    public void SmallerQuantityUsesTheBulkPricePerUnit()
     {
         var prices = Prices(Price(RuneId, 10, 1000, type: MarketObjectType.Rune));
 
-        Value(3, prices).Should().BeNull();
-        Breakdown(3, prices).Should().BeEmpty();
-        Value(16, prices).Should().BeNull();
-        Breakdown(16, prices).Should().BeEmpty();
+        Value(3, prices)!.Value.Value.Should().Be(300);
+        Breakdown(3, prices).Should().ContainSingle().Which.Count.Should().Be(3);
+        Value(16, prices)!.Value.Value.Should().Be(1600);
+        var line=Breakdown(16, prices).Should().ContainSingle().Which;
+        line.IsEstimated.Should().BeTrue();
+        ((double)line.Count*line.LotPrice/line.LotQuantity).Should().Be(1600);
     }
 
     [Fact]
@@ -80,7 +78,7 @@ public sealed class CrushValuationCharacterizationTest
 
         CrushSessionRuneLotLine lot = Breakdown(10, prices)
             .Should().ContainSingle().Which;
-        lot.IsEstimated.Should().BeFalse();
+        lot.IsEstimated.Should().BeTrue();
         lot.PriceSource.Should().Be(MarketPriceSource.Manual);
         lot.PriceObservedAtUtc.Should().Be(timestamp);
     }

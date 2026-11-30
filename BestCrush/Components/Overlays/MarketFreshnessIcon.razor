@@ -1,9 +1,22 @@
 @using BestCrush.Domain.Models
-<i class="bi @Icon freshness-icon @Tone" title="@Label" aria-label="@Label"></i>
+@using Microsoft.AspNetCore.Components.Web
+<span class="freshness-target @(IsUnknown?"unknown":IsDofocus?"dofocus":null)" @onpointerenter="Enter" @onpointerleave="()=>_hovered=false">
+    @if(ChildContent is not null){@ChildContent}
+    else{<i class="bi @Icon freshness-icon @Tone" aria-label="@Label"></i>}
+    @if(_hovered && ShowTooltip && !string.IsNullOrEmpty(Label))
+    {<span class="freshness-tip" role="tooltip" style="left:clamp(6px,@(_x)px,calc(100vw - 160px));top:min(@(_y)px,calc(100vh - 34px))">@Label</span>}
+</span>
 @code {
     [Parameter] public DataFreshness? Freshness {get;set;}
     [Parameter] public string Icon {get;set;}="bi-circle-fill";
     [Parameter] public string? LabelOverride {get;set;}
-    private string Tone=>Freshness switch{DataFreshness.Fresh=>"fresh",DataFreshness.Aging=>"aging",DataFreshness.Stale=>"stale",_=>"unknown"};
+    [Parameter] public bool IsDofocus {get;set;}
+    [Parameter] public bool IsUnknown {get;set;}
+    [Parameter] public bool ShowTooltip {get;set;}=true;
+    [Parameter] public RenderFragment? ChildContent {get;set;}
+    private bool _hovered;
+    private int _x,_y;
+    private void Enter(PointerEventArgs args){_hovered=true;_x=(int)args.ClientX-12;_y=(int)args.ClientY+16;}
+    private string Tone=>IsUnknown?"unknown":IsDofocus?"dofocus":Freshness switch{DataFreshness.Fresh=>"fresh",DataFreshness.Aging=>"aging",DataFreshness.Stale=>"stale",_=>"unknown"};
     private string Label=>LabelOverride??(Freshness switch{DataFreshness.Fresh=>"À jour",DataFreshness.Aging=>"À actualiser",DataFreshness.Stale=>"Obsolète ou absent",_=>"Non renseigné"});
 }

@@ -8,12 +8,14 @@
            step="@Step"
            class="source-value-control"
            value="@Value"
+           placeholder="@(UnknownCoefficient?"[100 %]":null)"
+           title="@(UnknownCoefficient?"INCONNUE":null)"
            readonly="@ReadOnly"
            @onchange="OnChange" />
 
     <button type="button" class="source-value-origin @SourceCssClass"
          disabled="@(ReadOnly || ObjectType is null)" @onclick="()=>_choosing=!_choosing" aria-expanded="@_choosing"
-         title="@(Tooltip+(ObjectType is not null && !ReadOnly ? "\nCliquer : choisir la source prioritaire J/M" : ""))">
+         title="@(UnknownCoefficient?"INCONNUE":Tooltip+(ObjectType is not null && !ReadOnly ? "\nCliquer : choisir la source prioritaire J/M" : ""))">
         @SourceLetter
     </button>
 </div>
@@ -59,6 +61,7 @@
     [Parameter] public long ItemId {get;set;}
     [Parameter] public int Quantity {get;set;}
     private bool _choosing,_error;
+    private bool UnknownCoefficient=>Kind==DataValueKind.CrushingCoefficient && Value is null;
     private async Task Choose(MarketPriceSource source)
     {
         if(ReadOnly || ObjectType is not {} type)return;

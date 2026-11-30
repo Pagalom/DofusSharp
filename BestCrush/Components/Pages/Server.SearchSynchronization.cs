@@ -52,7 +52,7 @@ public partial class Server
     {PublishCommonCrushingFilters();StateHasChanged();}
     private async Task RunPendingSharedAnalysisAsync()
     {
-        if(!_pendingSharedAnalysis || _runningSharedAnalysis || _stockDisposed || _searching || (_jobFiltersBusy && Model?.CraftJobId is not null))return;
+        if(!_pendingSharedAnalysis || _runningSharedAnalysis || _stockDisposed || _searching || (_jobFiltersBusy && Model?.CraftJobIds.Count > 0))return;
         _runningSharedAnalysis=true;
         try
         {
@@ -64,7 +64,7 @@ public partial class Server
         finally
         {
             _runningSharedAnalysis=false;
-            if(_pendingSharedAnalysis && !_stockDisposed && !_searching && (!_jobFiltersBusy || Model?.CraftJobId is null))_=InvokeAsync(RunPendingSharedAnalysisAsync);
+            if(_pendingSharedAnalysis && !_stockDisposed && !_searching && (!_jobFiltersBusy || Model is null || Model.CraftJobIds.Count == 0))_=InvokeAsync(RunPendingSharedAnalysisAsync);
         }
     }
     private void PublishSharedCrushingResults()

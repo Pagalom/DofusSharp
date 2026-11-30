@@ -1,5 +1,6 @@
 using BestCrush.Domain.Models;
 using BestCrush.Models;
+using BestCrush.Domain.Services;
 
 namespace BestCrush.Services;
 
@@ -7,6 +8,8 @@ namespace BestCrush.Services;
 public sealed record CrushingSearchFilters(string Text, int? LevelMin, int? LevelMax, long? JobId,
     EquipmentType[] Types, RuneFilterCriterion[] Runes, RuneFilterMatchMode RuneMatchMode)
 {
+    public long[] JobIds { get; init; } = [];
+    public long[] SelectedJobIds => JobIds.Concat(JobId is { } job ? new[] { job } : []).Distinct().Order().ToArray();
     public static bool MatchesRunes(Equipment item,IReadOnlyCollection<Characteristic> criteria,RuneFilterMatchMode mode)
     {
         if(criteria.Count==0)return true;
@@ -15,16 +18,16 @@ public sealed record CrushingSearchFilters(string Text, int? LevelMin, int? Leve
     }
     public static CrushingSearchFilters From(SearchItemsModel model) => new(model.SearchText ?? "", model.LevelMin, model.LevelMax,
         model.CraftJobId, model.EquipmentType.GetSelectedTypes().Order().ToArray(),
-        model.RuneFilters.OrderBy(r=>r.DofusDbId).Select(r=>new RuneFilterCriterion { DofusDbId=r.DofusDbId, Characteristic=r.Characteristic, RuneName=r.RuneName }).ToArray(), model.RuneMatchMode);
+        model.RuneFilters.Where(r=>CrushingFocusRules.IsFilterRune(r.RuneName)).OrderBy(r=>r.DofusDbId).Select(r=>new RuneFilterCriterion { DofusDbId=r.DofusDbId, Characteristic=r.Characteristic, RuneName=r.RuneName }).ToArray(), model.RuneMatchMode) { JobIds = model.CraftJobIds.Order().ToArray() };
     public void ApplyTo(SearchItemsModel model)
     {
-        model.SearchText=Text; model.LevelMin=LevelMin; model.LevelMax=LevelMax; model.CraftJobId=JobId;
+        model.SearchText=Text; model.LevelMin=LevelMin; model.LevelMax=LevelMax; model.CraftJobIds=SelectedJobIds.ToHashSet();
         model.EquipmentType.SetSelectedTypes(Types);
-        model.RuneFilters=Runes.Select(r=>new RuneFilterCriterion { DofusDbId=r.DofusDbId, Characteristic=r.Characteristic, RuneName=r.RuneName }).ToList();
+        model.RuneFilters=Runes.Where(r=>CrushingFocusRules.IsFilterRune(r.RuneName)).Select(r=>new RuneFilterCriterion { DofusDbId=r.DofusDbId, Characteristic=r.Characteristic, RuneName=r.RuneName }).ToList();
         model.RuneMatchMode=RuneMatchMode;
     }
     public bool EquivalentTo(CrushingSearchFilters other) => Text==other.Text && LevelMin==other.LevelMin && LevelMax==other.LevelMax &&
-        JobId==other.JobId && RuneMatchMode==other.RuneMatchMode && Types.SequenceEqual(other.Types) &&
+        SelectedJobIds.SequenceEqual(other.SelectedJobIds) && RuneMatchMode==other.RuneMatchMode && Types.SequenceEqual(other.Types) &&
         Runes.Select(r=>(r.DofusDbId,r.Characteristic)).SequenceEqual(other.Runes.Select(r=>(r.DofusDbId,r.Characteristic)));
 }
 public sealed record CrushingSearchUpdate(string Server, CrushingSearchFilters Filters, long Version, bool Analyze, Guid Origin)

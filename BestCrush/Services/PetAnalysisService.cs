@@ -43,12 +43,14 @@ public sealed class PetAnalysisService : IDisposable
     {
         _servers=servers;
         stock.Changed+=Invalidate;professions.Changed+=Invalidate;settings.BreedingSettingsChanged+=Invalidate;
+        settings.PetFoodBudgetChanged+=Invalidate;
         servers.PlayedServerChanged+=Invalidate;servers.ServerSelectionChanged+=ServerSelectionChanged;
         sales.PetPricesChanged+=ServerChanged;sales.ListingsChanged+=ServerChanged;sales.Changed+=ServerChanged;
         prices.Changed+=PriceChanged;foods.Changed+=Invalidate;
         _unsubscribe=()=>
         {
             stock.Changed-=Invalidate;professions.Changed-=Invalidate;settings.BreedingSettingsChanged-=Invalidate;
+            settings.PetFoodBudgetChanged-=Invalidate;
             servers.PlayedServerChanged-=Invalidate;servers.ServerSelectionChanged-=ServerSelectionChanged;
             sales.PetPricesChanged-=ServerChanged;sales.ListingsChanged-=ServerChanged;sales.Changed-=ServerChanged;
             prices.Changed-=PriceChanged;foods.Changed-=Invalidate;
