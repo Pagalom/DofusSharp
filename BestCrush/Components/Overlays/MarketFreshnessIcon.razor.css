@@ -1,3 +1,5 @@
 .freshness-icon{font-size:9px;flex:none}.fresh{color:var(--green,#a0cba9)}.aging{color:var(--gold,#e4c27a)}.stale{color:var(--red,#ef9298)}.unknown{color:var(--muted,#b9c4c2)}
 .dofocus{color:#9ac8eb}.freshness-target{display:inline-flex;align-items:center;flex:none}
 .freshness-tip{position:fixed;z-index:10000;pointer-events:none;background:#101819;color:#f4f3ed;border:1px solid #506461;border-radius:3px;padding:4px 7px;font-size:11px;font-weight:400;line-height:1.3;white-space:nowrap;max-width:calc(100vw - 12px);box-shadow:0 2px 7px #0006}
+
+.freshness-target.unknown,.freshness-target.unknown>.freshness-icon{color:#c4b5fd}

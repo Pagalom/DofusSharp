@@ -101,7 +101,7 @@
                     <small>Niv. @profit.Item.Level ·
                     @if(Data.CanChooseInventoryRoll){<button class="roll-selector" title="Choisir un exemplaire en inventaire" @onclick="ToggleRoll">@profit.RollLabel <i class="bi bi-chevron-down"></i></button>}
                     else{<span>@profit.RollLabel</span>}
-                    @if(crushing){<text> · </text>@if(profit.Crushing?.Coefficient is {IsUnknown:false} coefficient){<text>@coefficient.CoefficientPercent.ToString("N2")%</text>}else{<MarketFreshnessIcon IsUnknown="true" LabelOverride="INCONNUE"><text>[100 %]</text></MarketFreshnessIcon>}} @if(profit.ActualRollUnavailable){<i class="bi bi-exclamation-circle warning" title="Jet non reçu : ouvrez l’inventaire dans Dofus."></i>}</small>
+                    @if(crushing){<text> · </text>@if(profit.Crushing?.Coefficient is {IsUnknown:false} coefficient){<MarketFreshnessIcon IsDofocus="@(coefficient.Source==CoefficientSource.DofocusInitial)" LabelOverride="@(coefficient.Source==CoefficientSource.DofocusInitial?"Dofocus":coefficient.ObservedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))"><text>@coefficient.CoefficientPercent.ToString("N2")%</text></MarketFreshnessIcon>}else{<MarketFreshnessIcon IsUnknown="true" LabelOverride="INCONNUE"><text>[100 %]</text></MarketFreshnessIcon>}} @if(profit.ActualRollUnavailable){<i class="bi bi-exclamation-circle warning" title="Jet non reçu : ouvrez l’inventaire dans Dofus."></i>}</small>
                 </span></div>
                 <div class="main-profit"><small>@ProfitabilityOverlaySnapshot.RouteName(route)</small><div class="gain-row"><strong class="gain @Tone(profit.Gain(route,focus))" title="@MissingProfit(profit,route,focus)">@Signed(profit.Gain(route,focus)) @if(!Data.Loading && profit.Gain(route,focus) is null){<i class="bi bi-info-circle warning" style="font-size:14px"></i>}</strong>
                 @if(checks.Count>0){<button class="price-check" title="Prix à actualiser · cliquer pour copier" @onpointerenter="()=>Hover(checkPopup)" @onpointerleave="()=>Host.LeavePopup(checkPopup.Key)" @onclick="()=>Copy(checks.Select(l=>l.Name))"><i class="bi bi-arrow-repeat"></i> @checks.Count</button>}</div>
@@ -139,10 +139,10 @@
             @if(Data.Error is { } error){<small class="warning">@error</small>}
         }
         else if(window.Kind==WorkspaceOverlayKind.Foods)
-        {<PetFoodMarketTable Server="@Data.PetMarketServer" Show80="false" Overlay="true" AllowHiding="true" />}
+        {<PetFoodMarketTable Server="@Data.PetMarketServer" Show80="false" Overlay="true" AllowHiding="true" IsActive="window.Visible" />}
         else if(window.Kind==WorkspaceOverlayKind.Pets)
         {
-            <PetMarketOverlay Report="Data.PetReport" ServerKnown="Data.PetServerKnown" Error="@Data.PetError" CopyRequested="Copy"
+            <PetMarketOverlay OpenFoodsRequested="()=>Host.Show(WorkspaceOverlayKind.Foods)" Report="Data.PetReport" ServerKnown="Data.PetServerKnown" Error="@Data.PetError" CopyRequested="Copy"
                 UseStocks="Data.PetFoods.Selection.UseStocks" SkippedFoods="Data.PetFoods.Selection.ChoiceDepth"
                 UseStocksChanged="Data.PetFoods.SetUseStocks" NextFoodRequested="Data.PetFoods.Skip"
                 PreviousFoodRequested="Data.PetFoods.Previous" ResetFoodsRequested="Data.PetFoods.Reset" />

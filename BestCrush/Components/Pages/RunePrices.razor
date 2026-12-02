@@ -37,11 +37,6 @@
         </Actions>
     </PageHeading>
 
-    @if (ServerViewFilter.IsBrowsingManually)
-    {
-        <p class="small text-secondary">Consultation des prix enregistrés : lecture seule. Revenir à un personnage pour modifier les valeurs.</p>
-    }
-
     @if (!string.IsNullOrWhiteSpace(_lastSavedMessage))
     {
         <div class="alert alert-success py-2">
@@ -49,31 +44,33 @@
         </div>
     }
 
-    <div class="d-flex justify-content-end mb-2"><SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ReadOnly="@ServerViewFilter.IsBrowsingManually" Label="Source de tout l’onglet" /></div>
+    <div class="d-flex justify-content-end mb-2"><SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" Label="Source de tout l’onglet" /></div>
 
     <DataLoadingIndicator Busy="@_background.IsLoading" Failed="@(_background.Error is not null)"
                           Label="@(_rows is null ? "Chargement des données…" : "Actualisation des données…")" Retry="ReloadFromMarketAsync" />
     @if (_rows is not null)
     {
-        <PagedDataTable Items="@FilteredRows" ResetKey="@($"{ServerName}|{_searchText}|{_sort}|{_ascending}")">
+        <PagedDataTable Items="@FilteredRows" ResetKey="@($"{ServerName}|{_searchText}|{_tableSort.Key}")">
             <RowContent Context="pageRows">
-        <div class="table-responsive">
+        <div class="table-responsive data-grid-scroll">
 
             <div class="mb-3">
                 <ServiceSearch @bind-Value="_searchText" Placeholder="Rechercher une rune…" />
             </div>
 
-            <table class="table table-dark table-striped table-hover align-middle">
+            <table class="table table-dark table-striped table-hover align-middle data-grid" style="min-width:1370px">
+                <colgroup><col style="width:260px" /><col style="width:90px" /><col style="width:110px" /><col style="width:180px" /><col style="width:180px" /><col style="width:180px" /><col style="width:180px" /><col style="width:190px" /></colgroup>
 
                 <thead>
                     <tr>
-                        <th>Rune</th>
-                        <th class="text-end" aria-sort="@SortState(RuneSort.Weight)"><button type="button" class="btn btn-link text-reset p-0 text-nowrap" @onclick="() => SortBy(RuneSort.Weight)">Densité @SortIcon(RuneSort.Weight)</button></th>
-                        <th class="text-end" aria-sort="@SortState(RuneSort.Ratio)"><button type="button" class="btn btn-link text-reset p-0 text-nowrap" @onclick="() => SortBy(RuneSort.Ratio)">K/densité @SortIcon(RuneSort.Ratio)</button></th>
-                        <th>Prix x1</th>
-                        <th>Prix x10</th>
-                        <th>Prix x100</th>
-                        <th>Prix x1000</th>
+                        <SortableHeader State="_tableSort" Column="Name" Changed="SortChanged">Rune</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Weight" Changed="SortChanged">Densité</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Ratio" Changed="SortChanged">K/densité</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price1" Changed="SortChanged">Prix x1</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price10" Changed="SortChanged">Prix x10</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price100" Changed="SortChanged">Prix x100</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price1000" Changed="SortChanged">Prix x1000</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="History" Changed="SortChanged">Historique</SortableHeader>
                     </tr>
                 </thead>
 
@@ -91,7 +88,7 @@
                                 }
                                 else { <strong>@row.Name</strong> }
                                 <OverlayFocusButton ItemId="row.DofusDbId" Name="@row.Name" ObjectType="MarketObjectType.Rune" ServerName="@ServerName" />
-                                <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ItemId="row.DofusDbId" ReadOnly="@ServerViewFilter.IsBrowsingManually" />
+                                <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ItemId="row.DofusDbId" />
                                 <StockQuantity ItemId="row.DofusDbId" ServerName="@ServerName" />
                             </td>
 
@@ -99,7 +96,7 @@
                             <td class="text-end text-nowrap" title="@row.ReferenceTooltip">@(row.Ratio?.ToString("N2") ?? "—")</td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1"
                                     Value="@row.Price1"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source1)"
@@ -109,7 +106,7 @@
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="10" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="10"
                                     Value="@row.Price10"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source10)"
@@ -119,7 +116,7 @@
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="100" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="100"
                                     Value="@row.Price100"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source100)"
@@ -129,7 +126,7 @@
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1000" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Rune" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1000"
                                     Value="@row.Price1000"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source1000)"
@@ -138,6 +135,7 @@
                                     OnChange="e => SavePriceAsync(row, 1000, e)" />
                             </td>
 
+                            <td><DataHistoryButton ServerName="@ServerName" ObjectType="MarketObjectType.Rune" ItemId="row.DofusDbId" Name="@row.Name" RecordedAtUtc="row.LastRecordedAt" /></td>
                         </tr>
                     }
 
@@ -170,13 +168,20 @@
 
     private string? _lastSavedMessage;
     private string _searchText = "";
-    private enum RuneSort { Name, Weight, Ratio }
-    private RuneSort _sort;
-    private bool _ascending;
-    private void SortBy(RuneSort sort) { _ascending = _sort == sort && !_ascending; _sort = sort; }
-    private string? SortState(RuneSort sort) => _sort == sort ? _ascending ? "ascending" : "descending" : null;
-    private string SortIcon(RuneSort sort) => _sort == sort ? _ascending ? "▲" : "▼" : "↕";
 
+    private readonly BestCrush.Services.TableSortState _tableSort=new();
+    private void SortChanged()=>StateHasChanged();
+    private IComparable? SortValue(RunePriceRow row)=>_tableSort.Column switch {
+        "Name"=>row.Name,
+        "Weight"=>row.Weight,
+        "Ratio"=>row.Ratio,
+        "Price1"=>row.Price1,
+        "Price10"=>row.Price10,
+        "Price100"=>row.Price100,
+        "Price1000"=>row.Price1000,
+        "History"=>row.LastRecordedAt,
+        _=>row.Name
+    };
     private IEnumerable<RunePriceRow> FilteredRows
     {
         get
@@ -197,10 +202,7 @@
                     ));
             }
 
-            if (_sort == RuneSort.Name) return result;
-            double? Value(RunePriceRow row) => _sort == RuneSort.Weight ? row.Weight : row.Ratio;
-            var ordered = result.OrderByDescending(row => Value(row).HasValue);
-            return (_ascending ? ordered.ThenBy(Value) : ordered.ThenByDescending(Value)).ThenBy(row => row.Name);
+            return _tableSort.Apply(result, SortValue, row=>row.Name);
         }
     }
     private string? _loadedServerName;
@@ -265,6 +267,7 @@
     private async Task<List<RunePriceRow>> ReadRowsAsync(string loadedFromServer, CancellationToken cancellationToken)
     {
         using var scope = DataScopes.CreateScope();
+        var dates = await new HistoryService(scope.ServiceProvider.GetRequiredService<BestCrush.Domain.BestCrushDbContext>()).GetLatestMarketDatesAsync(loadedFromServer,MarketObjectType.Rune,cancellationToken);
         var runesService = scope.ServiceProvider.GetRequiredService<RunesService>();
         var marketPriceService = scope.ServiceProvider.GetRequiredService<MarketPriceService>();
         IReadOnlyCollection<Rune> runes =
@@ -295,6 +298,7 @@
                 RunePriceRow row = new()
                 {
                     DofusDbId = rune.DofusDbId,
+                    LastRecordedAt = dates.TryGetValue(rune.DofusDbId,out var recordedAt) ? recordedAt : null,
                     Name = rune.Name,
                     Weight = RuneMarketRanking.Weight(rune)
                 };
@@ -372,9 +376,9 @@
         int quantity,
         ChangeEventArgs args)
     {
-        // A server picked for SQL browsing must never be a write target.
-        if (ServerViewFilter.IsBrowsingManually)
-            return;
+        // Manual edits target the viewed market, independently from game capture.
+        string server = ServerName;
+        if (string.IsNullOrWhiteSpace(server)) return;
 
         string? value = args.Value?.ToString();
 
@@ -383,16 +387,16 @@
             await MarketPriceService.ClearLocalAsync(
                 MarketObjectType.Rune,
                 row.DofusDbId,
-                ServerName,
+                server,
                 quantity
             );
-            await SourceSelection.ChooseAsync(ServerName,MarketObjectType.Rune,row.DofusDbId,quantity,MarketPriceSource.Manual);
+            await SourceSelection.ChooseAsync(server,MarketObjectType.Rune,row.DofusDbId,quantity,MarketPriceSource.Manual);
 
             MarketPriceObservation? effective =
                 await MarketPriceService.GetLatestObservationAsync(
                     MarketObjectType.Rune,
                     row.DofusDbId,
-                    ServerName,
+                    server,
                     quantity
                 );
 
@@ -412,10 +416,11 @@
 
             _lastSavedMessage =
                 $"{row.Name} x{quantity} : valeur réinitialisée.";
-            MarketDataChangeNotifier.Notify(
+            row.LastRecordedAt = DateTime.UtcNow;
+        MarketDataChangeNotifier.Notify(
                 MarketObjectType.Rune,
                 row.DofusDbId,
-                ServerName,
+                server,
                 quantity
             );
 
@@ -430,13 +435,13 @@
         await MarketPriceService.AddObservationAsync(
             MarketObjectType.Rune,
             row.DofusDbId,
-            ServerName,
+            server,
             price,
             quantity,
             MarketPriceSource.Manual
         );
 
-        await SourceSelection.ChooseAsync(ServerName,MarketObjectType.Rune,row.DofusDbId,quantity,MarketPriceSource.Manual);
+        await SourceSelection.ChooseAsync(server,MarketObjectType.Rune,row.DofusDbId,quantity,MarketPriceSource.Manual);
 
         row.SetPrice(
             quantity,
@@ -451,10 +456,11 @@
 
         _lastSavedMessage =
             $"{row.Name} x{quantity} : {price:N0} kamas enregistré.";
+        row.LastRecordedAt = DateTime.UtcNow;
         MarketDataChangeNotifier.Notify(
             MarketObjectType.Rune,
             row.DofusDbId,
-            ServerName,
+            server,
             quantity
         );
     }
@@ -519,6 +525,7 @@
 
     private class RunePriceRow
     {
+        public DateTime? LastRecordedAt {get;set;}
         public required long DofusDbId { get; init; }
 
         public required string Name { get; init; }

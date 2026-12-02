@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace BestCrush.Domain.Services;
 
 public class MarketPriceService(BestCrushDbContext context,
-    IDataPriorityProvider dataPriorityProvider)
+    IDataPriorityProvider dataPriorityProvider, MarketPriceReadCache? readCache = null)
 {
     private static readonly TimeSpan
         IdenticalPriceConfirmationInterval =
@@ -74,11 +74,18 @@ public class MarketPriceService(BestCrushDbContext context,
 
         context.MarketPriceObservations.Add(observation);
         await context.SaveChangesAsync(cancellationToken);
+        readCache?.Invalidate(serverName, objectType, dofusDbId);
 
         return observation;
     }
 
+    public sealed record LotSnapshotUpdate(IReadOnlyList<int> Lots,bool Persisted);
     public async Task<IReadOnlyList<int>> RecordAutomaticLotSnapshotAsync(
+        MarketObjectType objectType,long dofusDbId,string serverName,
+        IReadOnlyDictionary<int,long?> lotPrices,CancellationToken cancellationToken) =>
+        (await RecordAutomaticLotSnapshotWithStatusAsync(objectType,dofusDbId,serverName,lotPrices,cancellationToken)).Lots;
+
+    public async Task<LotSnapshotUpdate> RecordAutomaticLotSnapshotWithStatusAsync(
         MarketObjectType objectType,
         long dofusDbId,
         string serverName,
@@ -124,8 +131,9 @@ public class MarketPriceService(BestCrushDbContext context,
             });
         }
 
-        await context.SaveChangesAsync(cancellationToken);
-        return reportedLots;
+        int written=await context.SaveChangesAsync(cancellationToken);
+        if(written>0)readCache?.Invalidate(serverName, objectType, dofusDbId);
+        return new(reportedLots,written>0);
     }
 
     public async Task ClearLocalAsync(
@@ -170,6 +178,7 @@ public class MarketPriceService(BestCrushDbContext context,
         await context.SaveChangesAsync(
             cancellationToken
         );
+        readCache?.Invalidate(serverName, objectType, dofusDbId);
     }
 
     public async Task<
@@ -186,39 +195,25 @@ public class MarketPriceService(BestCrushDbContext context,
             string serverName,
             CancellationToken cancellationToken = default)
     {
-        List<MarketPriceObservation> observations =
-            await context.MarketPriceObservations
-                .AsNoTracking()
-                .Where(observation =>
-                    observation.ObjectType == objectType &&
-                    observation.ServerName == serverName &&
-                    (
-                        observation.Source ==
-                            MarketPriceSource.Manual ||
-                        observation.Source ==
-                            MarketPriceSource.InGameAutomatic
-                    ))
-                .OrderByDescending(observation =>
-                    observation.ObservedAtUtc)
-                .ToListAsync(cancellationToken);
+        var rows = readCache is null ? await ReadLocalAsync(null) : await readCache.ReadAsync(
+            new(serverName.ToUpperInvariant(),objectType,dataPriorityProvider.Priority,dataPriorityProvider.CustomDefault,true,false,null),
+            ReadLocalAsync,cancellationToken);
+        return rows.ToDictionary(observation=>(observation.DofusDbId,observation.Quantity,observation.Source));
 
-        var latest = observations
-            .GroupBy(observation => (observation.DofusDbId, observation.Quantity, observation.Source))
-            .Select(group => group.First())
-            .Where(observation => !observation.IsCleared);
-        var rejected = MarketPriceReliability.GetRejectedHistoryIds(observations);
-
-        return MarketPriceReliability.FilterCurrent(latest, rejected)
-            .ToDictionary(
-                observation =>
-                    (
-                        observation.DofusDbId,
-                        observation.Quantity,
-                        observation.Source
-                    ),
-                observation => observation
-            );
+        async Task<IReadOnlyList<MarketPriceObservation>> ReadLocalAsync(long[]? ids)
+        {
+            var observations = await CurrentHistory(objectType,serverName,ids)
+                .Where(observation=>observation.Source==MarketPriceSource.Manual || observation.Source==MarketPriceSource.InGameAutomatic)
+                .OrderByDescending(observation=>observation.ObservedAtUtc).ToListAsync(cancellationToken);
+            var latest=observations.GroupBy(observation=>(observation.DofusDbId,observation.Quantity,observation.Source))
+                .Select(group=>group.First()).Where(observation=>!observation.IsCleared);
+            return MarketPriceReliability.FilterCurrent(latest,MarketPriceReliability.GetRejectedHistoryIds(observations)).ToArray();
+        }
     }
+
+    private IQueryable<MarketPriceObservation> CurrentHistory(MarketObjectType type,string server,long[]? ids) =>
+        context.MarketPriceObservations.AsNoTracking().Where(observation=>observation.ObjectType==type &&
+            observation.ServerName==server && (ids==null || ids.Contains(observation.DofusDbId)));
 
     private MarketPriceObservation? ResolveEffectiveObservation(
         IEnumerable<MarketPriceObservation> observations,
@@ -298,19 +293,18 @@ public class MarketPriceService(BestCrushDbContext context,
             bool excludeUnavailableLots = false,
             MarketPriceSource? source = null)
     {
-        List<MarketPriceObservation> observations =
-            await context.MarketPriceObservations
-                .AsNoTracking()
-                .Where(p =>
-                    p.ObjectType == objectType &&
-                    p.ServerName == serverName &&
-                    (source == null || p.Source == source))
-                .OrderByDescending(p => p.ObservedAtUtc)
-                .ToListAsync(cancellationToken);
+        var rows = readCache is null ? await ReadEffectiveAsync(null) : await readCache.ReadAsync(
+            new(serverName.ToUpperInvariant(),objectType,dataPriorityProvider.Priority,dataPriorityProvider.CustomDefault,false,excludeUnavailableLots,source),
+            ReadEffectiveAsync,cancellationToken);
+        return rows.ToDictionary(quote=>(quote.DofusDbId,quote.Quantity));
 
-        var choices=await DataSourceResolution.ReadAsync(context,dataPriorityProvider,serverName,objectType,token:cancellationToken);
-        return ResolveCurrentObservations(observations,choices,excludeUnavailableLots)
-            .ToDictionary(quote => (quote.DofusDbId, quote.Quantity));
+        async Task<IReadOnlyList<MarketPriceObservation>> ReadEffectiveAsync(long[]? ids)
+        {
+            var observations=await CurrentHistory(objectType,serverName,ids).Where(p=>source==null || p.Source==source)
+                .OrderByDescending(p=>p.ObservedAtUtc).ToListAsync(cancellationToken);
+            var choices=await DataSourceResolution.ReadAsync(context,dataPriorityProvider,serverName,objectType,token:cancellationToken);
+            return ResolveCurrentObservations(observations,choices,excludeUnavailableLots).ToArray();
+        }
     }
 
     private IEnumerable<MarketPriceObservation> ResolveCurrentObservations(

@@ -106,7 +106,7 @@ public sealed partial class OverlayWorkspaceService
             var item = await scope.ServiceProvider.GetRequiredService<ItemsService>().GetEquipmentAsync(id, _stop.Token);
             if (item is null || intent != FocusVersion || server != ActiveGameServer || window != TargetWindow) return false;
             EquipmentSearch.Error = null;
-            await FocusAsync(item, server);
+            await FocusAsync(item, server,show:false);
             return true;
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return false; }

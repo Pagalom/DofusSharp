@@ -1,10 +1,11 @@
 using BestCrush.Domain.Models;
+using BestCrush.Domain.Services;
 
 namespace BestCrush.Components;
 
 public enum WorkspaceDataTab { Equipment, Runes, Resources, Mounts, Coefficients, History, PetFood }
 
-public sealed record ObjectHistorySelection(MarketObjectType ObjectType, long ItemId, string Name);
+public sealed record ObjectHistorySelection(MarketObjectType ObjectType, long ItemId, string Name, ItemHistoryDataKind? DataKind = null);
 
 /// <summary>In-memory navigation shared by the shell and its mounted activity.</summary>
 public sealed class WorkspaceNavigation
@@ -20,9 +21,9 @@ public sealed class WorkspaceNavigation
     public void OpenRuneData() { DataTab = WorkspaceDataTab.Runes; OpenData(); }
     public void CloseData() { DataOpen = false; Changed?.Invoke(); }
     public void SelectDataTab(WorkspaceDataTab tab) { DataTab = tab; Changed?.Invoke(); }
-    public void ShowHistory(MarketObjectType type, long id, string name)
+    public void ShowHistory(MarketObjectType type, long id, string name, ItemHistoryDataKind? dataKind = null)
     {
-        HistorySelection = new(type, id, name);
+        HistorySelection = new(type, id, name, dataKind);
         DataTab = WorkspaceDataTab.History;
         DataOpen = true;
         Changed?.Invoke();

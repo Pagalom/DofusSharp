@@ -127,4 +127,6 @@ h1:focus {
     color: #6c757d;
     background-color: #e6e3db;
 }
+.food-lot-tip .over-budget{color:var(--red,#c45f65)}
+.data-grid-scroll{max-width:100%;overflow-x:auto}.data-grid{table-layout:fixed;width:100%}.data-grid th,.data-grid td{vertical-align:middle}.data-grid .source-value-container{min-width:0;width:100%}.data-grid .source-value-input{width:100%}.data-grid .source-value-control{min-width:0;width:100%}
 .food-lot-tooltip .tooltip-inner{max-width:360px;text-align:left;padding:7px 9px}.food-lot-tip>div{display:grid;grid-template-columns:auto auto auto;gap:12px;font-size:11px;white-space:nowrap;padding:2px 0}.food-lot-tip>div>span:not(:first-child){text-align:right}.food-lot-tip>div:first-child{color:#e4c27a;border-bottom:1px solid #526663}

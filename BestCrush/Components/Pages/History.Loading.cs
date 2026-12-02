@@ -30,12 +30,13 @@ public partial class History
             _loading = false;
             return;
         }
-        bool selectionChanged = !ReferenceEquals(_lastSelection, InitialSelection);
+        var selection = EffectiveSelection;
+        bool selectionChanged = InitialSelection is not null ? !ReferenceEquals(_lastSelection,selection) : _lastSelection != selection;
         if (selectionChanged)
         {
-            _lastSelection = InitialSelection;
-            _historyItemId = InitialSelection?.ItemId;
-            if (InitialSelection is { } target)
+            _lastSelection = selection;
+            _historyItemId = selection?.ItemId;
+            if (selection is { } target)
             {
                 _tab = target.ObjectType switch
                 {
@@ -45,6 +46,7 @@ public partial class History
                 };
                 _searchText = null;
                 ClearAdvancedFilters();
+                _recordKind = target.DataKind switch { ItemHistoryDataKind.Price => "price", ItemHistoryDataKind.Coefficient => "coefficient", _ => "all" };
                 _period = "all";
                 _page = 0;
                 _take = InitialTake;
@@ -171,6 +173,7 @@ public partial class History
 
     private async Task ClearItemSelectionAsync()
     {
+        if(!IsEmbedded){QueryItem=null;QueryType=null;QueryName=null;QueryKind=null;}
         _historyItemId = null;
         await ResetFiltersAsync();
     }

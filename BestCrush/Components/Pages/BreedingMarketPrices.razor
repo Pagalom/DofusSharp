@@ -21,14 +21,14 @@
         </label>
     </div>
     <DataLoadingIndicator Busy="_loading" Failed="_failed" Retry="RefreshAsync" />
-    <PagedDataTable Items="@FilteredRows" ResetKey="@($"{_search}|{_fertile}")">
+    <PagedDataTable Items="@FilteredRows" ResetKey="@($"{_search}|{_fertile}|{_tableSort.Key}")">
         <RowContent Context="pageRows">
-            <div class="table-responsive">
-                <table class="table table-dark table-striped table-hover align-middle">
+            <div class="table-responsive data-grid-scroll">
+                <table class="table table-dark table-striped table-hover align-middle data-grid" style="min-width:1160px"><colgroup><col style="width:290px" /><col style="width:100px" /><col style="width:80px" /><col style="width:120px" /><col style="width:190px" /><col style="width:190px" /><col style="width:190px" /></colgroup>
                     <thead>
-                        <tr><th scope="col">Monture</th><th scope="col">Génération</th><th scope="col">Niveau</th>
-                            <th scope="col">Fertilité</th><th scope="col" class="text-end">Offre la moins chère</th>
-                            <th scope="col" class="text-end">Prix conseillé</th><th scope="col">Dernier relevé</th></tr>
+                        <tr><SortableHeader State="_tableSort" Column="Name" Changed="SortChanged">Monture</SortableHeader><SortableHeader State="_tableSort" Column="Generation" Changed="SortChanged">Génération</SortableHeader><SortableHeader State="_tableSort" Column="Level" Changed="SortChanged">Niveau</SortableHeader>
+                            <SortableHeader State="_tableSort" Column="Fertile" Changed="SortChanged">Fertilité</SortableHeader><SortableHeader State="_tableSort" Column="Price" Changed="SortChanged">Offre la moins chère</SortableHeader>
+                            <SortableHeader State="_tableSort" Column="Suggested" Changed="SortChanged">Prix conseillé</SortableHeader><SortableHeader State="_tableSort" Column="History" Changed="SortChanged">Historique</SortableHeader></tr>
                     </thead>
                     <tbody>
                         @foreach (var row in pageRows)
@@ -42,14 +42,12 @@
                                     <td>@(quote.Fertile ? "Fertile" : "Stérile")</td>
                                     <td class="text-end">@quote.Price.ToString("N0") K</td>
                                     <td class="text-end">@(row.Current ? $"{quote.SuggestedPrice:N0} K" : "—")</td>
-                                    <td>@quote.ObservedAtUtc.ToLocalTime().ToString("dd/MM à HH:mm")
-                                        @if (!row.Current) { <span class="text-warning"> · À actualiser</span> }
-                                    </td>
+                                    <td><DataHistoryButton RecordedAtUtc="quote.ObservedAtUtc.UtcDateTime" Name="@row.Item.Name" OpenRequested="()=>ShowHistory(row.Item.Id,row.Item.Name)" /></td>
                                 }
                                 else
                                 {
                                     <td>—</td><td>—</td><td class="text-end">—</td><td class="text-end">—</td>
-                                    <td>À relever</td>
+                                    <td><DataHistoryButton Name="@row.Item.Name" OpenRequested="()=>ShowHistory(row.Item.Id,row.Item.Name)" /></td>
                                 }
                             </tr>
                         }
@@ -58,6 +56,7 @@
             </div>
         </RowContent>
     </PagedDataTable>
+    @if(_historyName is {} historyName){<BreedingPriceHistory Name="@historyName" Rows="_history" Closed="()=>_historyName=null" />}
 </div>
 
 @code {
@@ -65,6 +64,9 @@
     [Parameter] public bool IsActive { get; set; } = true;
     private readonly CancellationTokenSource _lifetime = new();
     private IReadOnlyList<MarketRow> _rows = [];
+    private string? _historyName;
+    private IReadOnlyList<BreedingLevelPrice> _history=[];
+    private void ShowHistory(long id,string name){_history=Sales.ReadBreedingPriceHistory(ServerName,id);_historyName=name;}
     private string _search = "";
     private bool? _fertile;
     private bool _loading;
@@ -75,8 +77,13 @@
 
     private sealed record MarketRow(BreedingMarketItem Item, int? Generation, BreedingLevelPrice? Quote, bool Current);
 
-    private IEnumerable<MarketRow> FilteredRows => _rows.Where(row => (!_fertile.HasValue || row.Quote?.Fertile == _fertile) &&
-        CultureInfo.CurrentCulture.CompareInfo.IndexOf(row.Item.Name, _search.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+    private readonly TableSortState _tableSort=new();
+    private void SortChanged()=>StateHasChanged();
+    private IComparable? SortValue(MarketRow row)=>_tableSort.Column switch{
+        "Name"=>row.Item.Name,"Generation"=>row.Generation,"Level"=>row.Quote?.Level,"Fertile"=>row.Quote?.Fertile,
+        "Price"=>row.Quote?.Price,"Suggested"=>row.Current?row.Quote?.SuggestedPrice:null,"History"=>row.Quote?.ObservedAtUtc,_=>row.Item.Name};
+    private IEnumerable<MarketRow> FilteredRows => _tableSort.Apply(_rows.Where(row => (!_fertile.HasValue || row.Quote?.Fertile == _fertile) &&
+        CultureInfo.CurrentCulture.CompareInfo.IndexOf(row.Item.Name, _search.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0),SortValue,row=>row.Item.Name);
 
     protected override void OnInitialized() => Sales.BreedingPricesChanged += OnPricesChanged;
 

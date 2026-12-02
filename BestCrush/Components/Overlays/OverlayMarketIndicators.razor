@@ -4,11 +4,14 @@
     {
         var popup=new OverlayPopup($"{indicator.Key}:{ItemId}:market:{Server}",indicator.Title,indicator.Lines)
             {MarketItemId=ItemId,MarketGroup=indicator.Key,MarketServer=Server};
-        <button type="button" disabled="@(!Indicators.Loaded || !indicator.Applicable)" aria-label="@indicator.Title"
+        <button type="button" class="@(indicator.Key=="coefficient"?"coefficient-button":null)" disabled="@(!Indicators.Loaded || !indicator.Applicable)" aria-label="@indicator.Title"
             @onpointerenter="()=>PopupHovered.InvokeAsync(popup)" @onpointerleave="()=>PopupLeft.InvokeAsync(popup.Key)"
             @onclick="()=>CopyRequested.InvokeAsync(OverlayMarketFreshness.OutdatedNames(indicator.Lines))">
-            <MarketFreshnessIcon Icon="@indicator.Icon" Freshness="@(Indicators.Loaded?indicator.Freshness:null)" LabelOverride="@indicator.HoverValue"
-                IsDofocus="indicator.IsDofocus" IsUnknown="indicator.IsUnknownCoefficient" ShowTooltip="@(indicator.Key!="runes")" />
+            @if(indicator.IsUnknownCoefficient)
+            {<MarketFreshnessIcon IsUnknown="true" LabelOverride="@indicator.HoverValue"><span class="bracketed-percent">[%]</span></MarketFreshnessIcon>}
+            else
+            {<MarketFreshnessIcon Icon="@indicator.Icon" Freshness="@(Indicators.Loaded?indicator.Freshness:null)" LabelOverride="@indicator.HoverValue"
+                IsDofocus="indicator.IsDofocus" ShowTooltip="@(indicator.Key!="runes")" />}
         </button>
     }
 </span>

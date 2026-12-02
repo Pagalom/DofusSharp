@@ -1,1 +1,2 @@
-.food-lots{width:100%;font-size:11px;border-collapse:collapse}.food-lots th,.food-lots td{padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line,#526663)}.food-lots th:first-child,.food-lots td:first-child{text-align:left}
+.food-lots{width:100%;font-size:11px;border-collapse:collapse}.food-lots ::deep th,.food-lots td{padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line,#526663)}.food-lots ::deep th:first-child,.food-lots td:first-child{text-align:left}
+.over-budget{color:var(--red,#c45f65)}

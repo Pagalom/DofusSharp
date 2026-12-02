@@ -57,6 +57,9 @@ public sealed partial class GlobalSalesRepository
                 PRIMARY KEY(server,listing_uid));
             CREATE INDEX IF NOT EXISTS personal_market_listings_time
                 ON personal_market_listings(server,observed_at);
+            CREATE TABLE IF NOT EXISTS breeding_market_price_observations(
+                server TEXT NOT NULL,item_id INTEGER NOT NULL,level INTEGER NOT NULL,price INTEGER NOT NULL,
+                fertile INTEGER NOT NULL,observed_at TEXT NOT NULL,PRIMARY KEY(server,item_id,level,fertile,observed_at,price));
             CREATE TABLE IF NOT EXISTS breeding_market_levels(
                 server TEXT NOT NULL, item_id INTEGER NOT NULL,
                 level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 200), price INTEGER NOT NULL CHECK(price > 0),
@@ -79,6 +82,8 @@ public sealed partial class GlobalSalesRepository
             using (var reader = schema.ExecuteReader()) while (reader.Read()) hasPrice |= reader.GetString(1) == "price";
             if (!hasPrice) { schema.CommandText = "ALTER TABLE production_market_listings ADD COLUMN price INTEGER NOT NULL DEFAULT 0"; schema.ExecuteNonQuery(); }
         }
+        command.CommandText = "INSERT OR IGNORE INTO breeding_market_price_observations(server,item_id,level,price,fertile,observed_at) SELECT server,item_id,level,price,fertile,observed_at FROM breeding_market_levels;";
+        command.ExecuteNonQuery();
         MigrateSoulPrices(db);
     }
 

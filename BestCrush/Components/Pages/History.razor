@@ -39,7 +39,7 @@
     @if (_historyItemId is not null)
     {
         <div class="d-flex align-items-center gap-3 mb-3">
-            <span>Historique de <strong>@InitialSelection?.Name</strong></span>
+            <span>Historique de <strong>@EffectiveSelection?.Name</strong></span>
             <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ClearItemSelectionAsync">Voir tout</button>
         </div>
     }
@@ -191,6 +191,12 @@
     [Parameter] public bool IsEmbedded { get; set; }
     [Parameter] public bool IsActive { get; set; } = true;
     [Parameter] public ObjectHistorySelection? InitialSelection { get; set; }
+    [SupplyParameterFromQuery(Name="item")] public long? QueryItem {get;set;}
+    [SupplyParameterFromQuery(Name="type")] public string? QueryType {get;set;}
+    [SupplyParameterFromQuery(Name="name")] public string? QueryName {get;set;}
+    [SupplyParameterFromQuery(Name="kind")] public string? QueryKind {get;set;}
+    private ObjectHistorySelection? EffectiveSelection => InitialSelection ?? (!IsEmbedded && QueryItem is {} id && Enum.TryParse<MarketObjectType>(QueryType,out var type)
+        ? new(type,id,QueryName??$"Objet {id}",Enum.TryParse<ItemHistoryDataKind>(QueryKind,out var kind)?kind:null) : null);
     private ObjectHistorySelection? _lastSelection;
     private long? _historyItemId;
 

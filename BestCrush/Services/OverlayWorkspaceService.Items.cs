@@ -47,6 +47,7 @@ public sealed partial class OverlayWorkspaceService
 
     public async Task FocusItemAsync(long id,string? name=null,MarketObjectType? type=null,string? server=null)
     {
+        Request(WorkspaceOverlayKind.Profitability);
         var intent=Interlocked.Increment(ref _focusIntent);
         using var scope=scopes.CreateScope();var services=scope.ServiceProvider;
         IItem? item=await services.GetRequiredService<ItemsService>().GetEquipmentAsync(id,_stop.Token);
@@ -57,21 +58,22 @@ public sealed partial class OverlayWorkspaceService
             else item=await db.Resources.AsNoTracking().FirstOrDefaultAsync(r=>r.DofusDbId==id,_stop.Token);
             item ??=new CraftedProduct(id,name??$"Objet {id}",0,null,type??MarketObjectType.Resource,0,"Objet",null,null);
         }
-        if(intent==FocusVersion) await FocusAsync(item,server);
+        if(intent==FocusVersion) await FocusAsync(item,server,show:false);
     }
     internal async Task FocusTooltipAsync(Equipment equipment)
     {
+        Request(WorkspaceOverlayKind.Profitability);
         var intent=Interlocked.Increment(ref _focusIntent);var window=TargetWindow;var server=ActiveGameServer;
         if(window is not { } target || server is null || stock.ForWindow(target) is not { } source ||
             !string.Equals(source.ServerName,server,StringComparison.OrdinalIgnoreCase))
-        {await FocusAsync(equipment);return;}
+        {await FocusAsync(equipment,show:false);return;}
         using var scope=scopes.CreateScope();var s=scope.ServiceProvider;
         var rows=await ForgemagedEquipmentStock.LoadAsync(source,server,s.GetRequiredService<ForgemagingSessionStore>(),
             s.GetRequiredService<ForgemagingDataService>(),s.GetRequiredService<ActivityCatalogService>(),
             s.GetRequiredService<CoefficientService>(),s.GetRequiredService<IBestCrushSettingsProvider>(),true,_stop.Token,equipment.DofusDbId);
         if(intent!=FocusVersion || TargetWindow!=window || ActiveGameServer!=server || !ReferenceEquals(source,stock.ForWindow(target)))return;
-        if(ResolveTooltipInstance(rows,_instanceIdentity) is { } owned){await FocusOwnedAsync(owned,server);return;}
-        if(rows.Length==0){await FocusAsync(equipment,server);return;}
+        if(ResolveTooltipInstance(rows,_instanceIdentity) is { } owned){await FocusOwnedAsync(owned,server,show:false);return;}
+        if(rows.Length==0){await FocusAsync(equipment,server,show:false);return;}
         // Several copies cannot be identified from a tooltip title alone.
         Owned=rows.Select(row=>new OverlayOwnedChoice(row)).ToArray();OwnedServer=server;
         await FocusCoreAsync(equipment,server,null,null,null,"Jet réel indisponible",0,true);

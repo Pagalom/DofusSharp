@@ -1,3 +1,4 @@
+.open-foods{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid var(--line);border-radius:4px;background:transparent;color:inherit}.open-foods:hover{border-color:var(--gold);background:var(--raised)}
 .pet-overlay-tools{margin-bottom:12px}
 .pet-copy-tools{display:flex;align-items:center;justify-content:flex-end;gap:7px;margin:12px 0}
 .pet-copy-tools button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:5px;padding:6px 9px;font-size:11px}

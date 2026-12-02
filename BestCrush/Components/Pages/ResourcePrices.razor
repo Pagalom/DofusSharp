@@ -38,11 +38,6 @@
         </Actions>
     </PageHeading>
 
-    @if (ServerViewFilter.IsBrowsingManually)
-    {
-        <p class="small text-secondary">Consultation des prix enregistrés : lecture seule. Revenir à un personnage pour modifier les valeurs.</p>
-    }
-
     @if (!string.IsNullOrWhiteSpace(_lastSavedMessage))
     {
         <div class="alert alert-success py-2">
@@ -50,30 +45,32 @@
         </div>
     }
 
-    <div class="d-flex justify-content-end mb-2"><SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ReadOnly="@ServerViewFilter.IsBrowsingManually" Label="Source de tout l’onglet" /></div>
+    <div class="d-flex justify-content-end mb-2"><SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" Label="Source de tout l’onglet" /></div>
 
     <DataLoadingIndicator Busy="@_background.IsLoading" Failed="@(_background.Error is not null)"
-                          Label="@(_rows is null ? "Chargement des données…" : "Actualisation des données…")" Retry="ReloadFromMarketAsync" />
+                          Label="@(_rows is null ? "Chargement des données…" : "Actualisation des données…")" Retry="RefreshAsync" />
     @if (_rows is not null)
     {
-        <PagedDataTable Items="@FilteredRows" ResetKey="@($"{ServerName}|{_searchText}")">
+        <PagedDataTable Items="@FilteredRows" ResetKey="@($"{ServerName}|{_searchText}|{_tableSort.Key}")">
             <RowContent Context="pageRows">
-        <div class="table-responsive">
+        <div class="table-responsive data-grid-scroll">
 
             <div class="mb-3">
                 <ServiceSearch @bind-Value="_searchText" Placeholder="Rechercher une ressource…" />
             </div>
 
-            <table class="table table-dark table-striped table-hover align-middle" style="table-layout:fixed;min-width:1180px;">
+            <table class="table table-dark table-striped table-hover align-middle data-grid" style="min-width:1470px">
+                <colgroup><col style="width:260px" /><col style="width:180px" /><col style="width:180px" /><col style="width:180px" /><col style="width:180px" /><col style="width:300px" /><col style="width:190px" /></colgroup>
 
                 <thead>
                     <tr>
-                        <th style="width:18%;">Ressource</th>
-                        <th style="width:14%;">Prix x1</th>
-                        <th style="width:14%;">Prix x10</th>
-                        <th style="width:14%;">Prix x100</th>
-                        <th style="width:14%;">Prix x1000</th>
-                        <th style="width:26%;">XP/u · lvl100</th>
+                        <SortableHeader State="_tableSort" Column="Name" Changed="SortChanged">Ressource</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price1" Changed="SortChanged">Prix x1</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price10" Changed="SortChanged">Prix x10</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price100" Changed="SortChanged">Prix x100</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Price1000" Changed="SortChanged">Prix x1000</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Experience" Changed="SortChanged">XP/u · lvl100</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="History" Changed="SortChanged">Historique</SortableHeader>
                     </tr>
                 </thead>
 
@@ -92,12 +89,12 @@
                                 }
                                 else { <strong>@row.Name</strong> }
                                 <OverlayFocusButton ItemId="row.DofusDbId" Name="@row.Name" ObjectType="MarketObjectType.Resource" ServerName="@ServerName" />
-                                <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ItemId="row.DofusDbId" ReadOnly="@ServerViewFilter.IsBrowsingManually" />
+                                <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ItemId="row.DofusDbId" />
                                 <StockQuantity ItemId="row.DofusDbId" ServerName="@ServerName" />
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1"
                                     Value="@row.Price1"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source1)"
@@ -107,7 +104,7 @@
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="10" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="10"
                                     Value="@row.Price10"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source10)"
@@ -117,7 +114,7 @@
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="100" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="100"
                                     Value="@row.Price100"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source100)"
@@ -127,7 +124,7 @@
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1000" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="1000"
                                     Value="@row.Price1000"
                                     Min="1"
                                     SourceLetter="@GetSourceLetter(row.Source1000)"
@@ -138,6 +135,7 @@
 
                             <td><PetFoodYield @key="row.DofusDbId" Food="row.Food" UnitPrice="row.UnitPrice" Price1="row.Price1" Price10="row.Price10" Price100="row.Price100" Price1000="row.Price1000" /></td>
 
+                            <td><DataHistoryButton ServerName="@ServerName" ObjectType="MarketObjectType.Resource" ItemId="row.DofusDbId" Name="@row.Name" RecordedAtUtc="row.LastRecordedAt" /></td>
                         </tr>
                     }
 
@@ -161,6 +159,8 @@
     private readonly BackgroundDataLoad<List<ResourcePriceRow>> _background = new();
     private bool _disposed, _reloadPending;
     private int _reloadCycle;
+    private bool _fullReloadPending;
+    private readonly HashSet<long> _pendingPriceItems=[];
     [CascadingParameter] public WorkspaceNavigation? Workspace { get; set; }
 
     [Parameter]
@@ -171,6 +171,18 @@
     private string? _lastSavedMessage;
     private string _searchText = "";
 
+    private readonly BestCrush.Services.TableSortState _tableSort=new();
+    private void SortChanged()=>StateHasChanged();
+    private IComparable? SortValue(ResourcePriceRow row)=>_tableSort.Column switch {
+        "Name"=>row.Name,
+        "Price1"=>row.Price1,
+        "Price10"=>row.Price10,
+        "Price100"=>row.Price100,
+        "Price1000"=>row.Price1000,
+        "Experience"=>row.Food.Experience,
+        "History"=>row.LastRecordedAt,
+        _=>row.Name
+    };
     private IEnumerable<ResourcePriceRow> FilteredRows
     {
         get
@@ -191,7 +203,7 @@
                     ));
             }
 
-            return result;
+            return _tableSort.Apply(result, SortValue, row=>row.Name);
         }
     }
 
@@ -225,22 +237,37 @@
     {
         if (args.ObjectType != MarketObjectType.Resource ||
             !string.Equals(args.ServerName, ServerName, StringComparison.OrdinalIgnoreCase)) return;
-        _ = InvokeAsync(ReloadFromMarketAsync);
+        _ = InvokeAsync(async()=>{
+            if(args.DofusDbId==0)await ReloadFromMarketAsync();
+            else{_pendingPriceItems.Add(args.DofusDbId);await ReloadFromMarketAsync(changesOnly:true);}
+        });
     }
-    private async Task ReloadFromMarketAsync()
+    private async Task ReloadFromMarketAsync(bool changesOnly=false)
     {
+        _fullReloadPending|=!changesOnly;
         if (_disposed || !IsActive || _background.IsLoading) { _reloadPending = true; return; }
         int cycle = ++_reloadCycle;
         do
         {
             _reloadPending = false;
+            long[]? ids=_rows is null || _fullReloadPending?null:_pendingPriceItems.ToArray();
+            _pendingPriceItems.Clear();_fullReloadPending=false;
             string server = ServerName;
-            var pending = _background.RunAsync(token => ReadRowsAsync(server, token));
+            var pending = _background.RunAsync(token => ReadRowsAsync(server, token,ids));
             StateHasChanged();
             bool loaded = await pending;
             if (_disposed || cycle != _reloadCycle) return;
+            if(!loaded && _background.Error is not null)
+            {
+                _fullReloadPending|=ids is null;
+                if(ids is not null)_pendingPriceItems.UnionWith(ids);
+            }
             if (loaded && IsActive && string.Equals(server, ServerName, StringComparison.OrdinalIgnoreCase))
-                _rows = _background.Value;
+            {
+                var changed=ids?.ToHashSet();
+                _rows=changed is null?_background.Value:_rows!.Where(row=>!changed.Contains(row.DofusDbId))
+                    .Concat(_background.Value!).OrderBy(row=>row.Name).ToList();
+            }
         } while (_reloadPending && IsActive && !_disposed);
         if (!_disposed) StateHasChanged();
     }
@@ -254,13 +281,15 @@
         MarketDataChangeNotifier.Changed -= OnMarketDataChanged;
     }
 
-    private async Task<List<ResourcePriceRow>> ReadRowsAsync(string loadedFromServer, CancellationToken cancellationToken)
+    private async Task<List<ResourcePriceRow>> ReadRowsAsync(string loadedFromServer, CancellationToken cancellationToken,long[]? ids=null)
     {
         using var scope = DataScopes.CreateScope();
+        var dates = await new HistoryService(scope.ServiceProvider.GetRequiredService<BestCrush.Domain.BestCrushDbContext>()).GetLatestMarketDatesAsync(loadedFromServer,MarketObjectType.Resource,cancellationToken,ids);
         var itemsService = scope.ServiceProvider.GetRequiredService<ItemsService>();
         var marketPriceService = scope.ServiceProvider.GetRequiredService<MarketPriceService>();
         IReadOnlyCollection<Resource> resources =
-            await itemsService.GetResourcesAsync(cancellationToken);
+            ids is null?await itemsService.GetResourcesAsync(cancellationToken):await scope.ServiceProvider.GetRequiredService<BestCrush.Domain.BestCrushDbContext>()
+                .Resources.AsNoTracking().Where(resource=>ids.Contains(resource.DofusDbId)).ToArrayAsync(cancellationToken);
 
         IReadOnlyDictionary<
             (long DofusDbId, int Quantity),
@@ -293,6 +322,7 @@
                 ResourcePriceRow row = new()
                 {
                     DofusDbId = resource.DofusDbId,
+                    LastRecordedAt = dates.TryGetValue(resource.DofusDbId,out var recordedAt) ? recordedAt : null,
                     Name = resource.Name,
                     Food=FixedPetFoodCatalog.Definition(resource.DofusDbId,resource.Name,resource.DofusDbIconId),
                     UnitPrice=units.TryGetValue(resource.DofusDbId,out var unit) && unit is not null ? (double)unit.Price/unit.Quantity : null
@@ -371,9 +401,9 @@
         int quantity,
         ChangeEventArgs args)
     {
-        // A server picked for SQL browsing must never be a write target.
-        if (ServerViewFilter.IsBrowsingManually)
-            return;
+        // Manual edits target the viewed market, independently from game capture.
+        string server = ServerName;
+        if (string.IsNullOrWhiteSpace(server)) return;
 
         string? value = args.Value?.ToString();
 
@@ -382,17 +412,17 @@
             await MarketPriceService.ClearLocalAsync(
                 MarketObjectType.Resource,
                 row.DofusDbId,
-                ServerName,
+                server,
                 quantity
             );
-            await SourceSelection.ChooseAsync(ServerName,MarketObjectType.Resource,row.DofusDbId,quantity,MarketPriceSource.Manual);
+            await SourceSelection.ChooseAsync(server,MarketObjectType.Resource,row.DofusDbId,quantity,MarketPriceSource.Manual);
 
             MarketPriceObservation? effective =
                 await MarketPriceService
                     .GetLatestObservationAsync(
                         MarketObjectType.Resource,
                         row.DofusDbId,
-                        ServerName,
+                        server,
                         quantity
                     );
 
@@ -413,10 +443,11 @@
 
             _lastSavedMessage =
                 $"{row.Name} x{quantity} : valeur réinitialisée.";
-            MarketDataChangeNotifier.Notify(
+            row.LastRecordedAt = DateTime.UtcNow;
+        MarketDataChangeNotifier.Notify(
                 MarketObjectType.Resource,
                 row.DofusDbId,
-                ServerName,
+                server,
                 quantity
             );
 
@@ -432,13 +463,13 @@
         await MarketPriceService.AddObservationAsync(
             MarketObjectType.Resource,
             row.DofusDbId,
-            ServerName,
+            server,
             price,
             quantity,
             MarketPriceSource.Manual
         );
 
-        await SourceSelection.ChooseAsync(ServerName,MarketObjectType.Resource,row.DofusDbId,quantity,MarketPriceSource.Manual);
+        await SourceSelection.ChooseAsync(server,MarketObjectType.Resource,row.DofusDbId,quantity,MarketPriceSource.Manual);
 
         row.SetPrice(
             quantity,
@@ -453,10 +484,11 @@
 
         _lastSavedMessage =
             $"{row.Name} x{quantity} : {price:N0} kamas enregistré.";
+        row.LastRecordedAt = DateTime.UtcNow;
         MarketDataChangeNotifier.Notify(
             MarketObjectType.Resource,
             row.DofusDbId,
-            ServerName,
+            server,
             quantity
         );
     }
@@ -521,6 +553,7 @@
 
     private class ResourcePriceRow
     {
+        public DateTime? LastRecordedAt {get;set;}
         public PetFoodDefinition Food {get;init;}=null!;
         public double? UnitPrice {get;init;}
         public required long DofusDbId { get; init; }

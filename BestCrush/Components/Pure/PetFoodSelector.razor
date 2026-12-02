@@ -22,9 +22,10 @@
         </div>
     </div>
     <PetFoodControls UseStocks="UseStocks" SkippedCount="SkippedCount" FoodId="Value?.Food.Id" Busy="Loading"
-        UseStocksChanged="UseStocksChanged" NextRequested="NextRequested" PreviousRequested="PreviousRequested" ResetRequested="ResetRequested" />
+        UseStocksChanged="UseStocksChanged" NextRequested="NextRequested" PreviousRequested="PreviousRequested" ResetRequested="ResetRequested" LeadingContent="LeadingContent" />
 </section>
 @code {
+    [Parameter] public RenderFragment? LeadingContent {get;set;}
     [Parameter] public PetFoodValue? Value {get;set;}
     [Parameter] public LiveStockSource? Stock {get;set;}
     [Parameter] public string? PriceTooltip {get;set;}

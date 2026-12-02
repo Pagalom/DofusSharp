@@ -1,5 +1,10 @@
 @using BestCrush.Services
-<table class="food-lots"><thead><tr><th>Lot</th><th>Prix</th><th>⤒</th></tr></thead><tbody>
-@foreach(var quote in Row.Lots){<tr><td>×@quote.Quantity.ToString("N0")</td><td>@quote.Price.ToString("N0") K</td><td>@(Row.Ceiling(quote.Quantity) is {} cap?$"{cap:N0} K":"—")</td></tr>}
+<table class="food-lots"><thead><tr><SortableHeader State="_sort" Column="Lot" Changed="SortChanged">Lot</SortableHeader><SortableHeader State="_sort" Column="Price" Changed="SortChanged">Prix</SortableHeader><SortableHeader State="_sort" Column="Ceiling" Changed="SortChanged">⤒</SortableHeader></tr></thead><tbody>
+@foreach(var quote in _sort.Apply(Row.Lots,SortValue)){<tr class="@(Row.IsAboveCeiling(quote)?"over-budget":null)"><td>×@quote.Quantity.ToString("N0")</td><td>@quote.Price.ToString("N0") K</td><td>@(Row.Ceiling(quote.Quantity) is {} cap?$"{cap:N0} K":"—")</td></tr>}
 </tbody></table>
-@code{[Parameter,EditorRequired]public PetFoodMarketRow Row{get;set;}=null!;}
+@code{
+    [Parameter,EditorRequired]public PetFoodMarketRow Row{get;set;}=null!;
+    private readonly TableSortState _sort=new();
+    private void SortChanged()=>StateHasChanged();
+    private IComparable? SortValue(BestCrush.Domain.Models.MarketPriceObservation quote)=>_sort.Column switch{"Price"=>quote.Price,"Ceiling"=>Row.Ceiling(quote.Quantity),_=>quote.Quantity};
+}

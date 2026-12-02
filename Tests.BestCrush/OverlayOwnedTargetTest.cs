@@ -137,6 +137,15 @@ public sealed class OverlayOwnedTargetTest
             Assert.False(data.CanChooseInventoryRoll);Assert.Empty(data.InventoryChoices(200));
             var owned=data.InventoryChoices(100).Single(row=>row.Item.Key==ForgemagedEquipmentStock.InstanceKey("Kourial",100,101)).Item;
             await data.FocusOwnedAsync(owned,"Kourial");
+            int displayRequests=0;void Requested(WorkspaceOverlayKind kind){if(kind==WorkspaceOverlayKind.Profitability)displayRequests++;}
+            data.ShowRequested+=Requested;
+            var beforeRefresh=data.Profitability!.Scenario(null)!.Runes.Values.Sum();
+            Observe((101,19),(102,3));
+            await (Task)typeof(OverlayWorkspaceService).GetMethod("RefreshOwnedFocusAsync",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(data,null)!;
+            Assert.Equal(0,displayRequests);
+            Assert.True(data.Profitability!.Scenario(null)!.Runes.Values.Sum()>beforeRefresh);
+            await data.FocusOwnedAsync(owned,"Kourial");Assert.Equal(1,displayRequests);
+            data.ShowRequested-=Requested;
             NetworkCrushResultLine Destroy(ulong uid)=>new(100,100,[]){ObservedItem=new(uid,100,1,[])};
             var lease=servers.GetWindowCaptureLease(window)!.Value;
             data.ObserveCrushedEquipment([Destroy(102)],lease,window);

@@ -1,4 +1,5 @@
 using BestCrush.Domain.Models;
+using BestCrush.Domain.Services;
 
 namespace BestCrush.Services;
 
@@ -9,7 +10,7 @@ public sealed record MarketDataChangedEventArgs(
     int Quantity
 );
 
-public sealed class MarketDataChangeNotifier
+public sealed class MarketDataChangeNotifier(MarketPriceReadCache? cache=null)
 {
     private readonly object _sync = new();
     private long _revision;
@@ -31,6 +32,7 @@ public sealed class MarketDataChangeNotifier
         string serverName,
         int quantity = 0)
     {
+        cache?.Invalidate(serverName,objectType,dofusDbId);
         var change = new MarketDataChangedEventArgs(objectType, dofusDbId, serverName, quantity);
         lock (_sync)
         {

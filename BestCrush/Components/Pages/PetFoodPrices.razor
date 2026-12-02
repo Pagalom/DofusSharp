@@ -4,7 +4,7 @@
 @using BestCrush.Domain.Services
 <div class="container-fluid workspace-page px-3 px-lg-4">
     <PageHeading Title="Nourriture familiers" />
-    <PetFoodMarketTable Server="@ServerName" IsActive="IsActive" />
+    <PetFoodMarketTable FullSize="true" ShowHistory="true" Server="@ServerName" IsActive="IsActive" />
 </div>
 @code {
     [Parameter,EditorRequired] public string ServerName {get;set;}="";

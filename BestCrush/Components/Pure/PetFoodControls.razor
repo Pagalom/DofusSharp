@@ -1,4 +1,5 @@
 <div class="pet-food-controls" aria-busy="@Busy.ToString().ToLowerInvariant()">
+    <div class="pet-food-shortcuts">@LeadingContent</div>
     <div class="pet-food-arrows" role="group" aria-label="Choisir la nourriture">
         <button type="button" title="Revenir au meilleur aliment" aria-label="Revenir au meilleur aliment" disabled="@(Busy || SkippedCount==0)" @onclick="ResetRequested"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
         <button type="button" disabled="@(Busy || SkippedCount==0)" title="Aliment précédent" aria-label="Aliment précédent" @onclick="PreviousRequested"><i class="bi bi-arrow-left" aria-hidden="true"></i></button>
@@ -6,6 +7,7 @@
     </div>
 </div>
 @code {
+    [Parameter] public RenderFragment? LeadingContent {get;set;}
     [Parameter] public bool UseStocks {get;set;}=true;
     [Parameter] public int SkippedCount {get;set;}
     [Parameter] public long? FoodId {get;set;}

@@ -1,0 +1,12 @@
+@using BestCrush.Services
+<th scope="col" class="data-sort-header @CssClass" aria-sort="@State.AriaSort(Column)" @onclick="Select">
+    <button type="button">@ChildContent<span class="data-sort-arrow" aria-hidden="true">@State.Icon(Column)</span></button>
+</th>
+@code {
+    [Parameter,EditorRequired] public TableSortState State {get;set;}=null!;
+    [Parameter,EditorRequired] public string Column {get;set;}="";
+    [Parameter] public string? CssClass {get;set;}
+    [Parameter] public RenderFragment? ChildContent {get;set;}
+    [Parameter] public EventCallback Changed {get;set;}
+    private Task Select(){State.Select(Column);return Changed.InvokeAsync();}
+}

@@ -132,12 +132,15 @@ internal sealed partial class NetworkObservationWriter(
                 lotPrices.Add(quantities[index], minimum == 0 ? null : checked((long)minimum));
             }
 
-            var reportedLots = await marketPriceService.RecordAutomaticLotSnapshotAsync(
+            var snapshot = await marketPriceService.RecordAutomaticLotSnapshotWithStatusAsync(
                 objectType.Value, checked((long)market.ItemId), serverName, lotPrices, cancellationToken);
             if (currentServerState.IsCaptureLeaseActive(lease))
             {
-                foreach (int quantity in reportedLots)
-                    marketDataChangeNotifier.Notify(objectType.Value, checked((long)market.ItemId), serverName, quantity);
+                // Duplicate captures inside the existing confirmation interval changed no stored date or price.
+                // A persisted confirmation (even at the same price) still refreshes all freshness indicators.
+                if (snapshot.Persisted && snapshot.Lots.Count>0)
+                    marketDataChangeNotifier.Notify(objectType.Value, checked((long)market.ItemId), serverName,
+                        snapshot.Lots.Count==1?snapshot.Lots[0]:0);
             }
             return;
         }

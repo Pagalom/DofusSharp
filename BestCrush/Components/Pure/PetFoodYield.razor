@@ -2,7 +2,7 @@
 @using BestCrush.Domain.Services
 @using BestCrush.Services
 <div class="pet-food-yield">
-    <span title="@Food.ExperienceSource">@(Food.Experience?.ToString("0.#####")??"—") <small>XP/u</small></span>
+    <span class="yield-experience" title="@Food.ExperienceSource"><span>@(Food.Experience?.ToString("0.#####")??"—")</span><small>XP/u</small></span>
     <PetFoodMetric Quantity="_quantity" Cost="_cost" />
 </div>
 @code {

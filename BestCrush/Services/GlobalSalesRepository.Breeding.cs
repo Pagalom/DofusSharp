@@ -49,6 +49,8 @@ public sealed partial class GlobalSalesRepository
             command.Parameters.AddWithValue("$price", level.Min(offer => offer.Price));
             command.Parameters.AddWithValue("$at", Format(observedAt));
             changed |= command.ExecuteNonQuery() > 0;
+            command.CommandText = "INSERT OR IGNORE INTO breeding_market_price_observations(server,item_id,level,price,fertile,observed_at) VALUES($server,$item,$level,$price,$fertile,$at);";
+            changed |= command.ExecuteNonQuery() > 0;
 
             command.CommandText = """
                 INSERT INTO breeding_market_summary(server,item_id,level,fertile,quartile,offer_count)
@@ -84,6 +86,15 @@ public sealed partial class GlobalSalesRepository
             BreedingPricesChanged?.Invoke(normalizedServer);
     }
 
+    internal IReadOnlyList<BreedingLevelPrice> ReadBreedingPriceHistory(string server,long item)
+    {
+        using var db=Open();using var command=db.CreateCommand();
+        command.CommandText="SELECT item_id,level,price,fertile,observed_at FROM breeding_market_price_observations WHERE server=$server AND item_id=$item ORDER BY observed_at DESC,level,fertile DESC LIMIT 500;";
+        command.Parameters.AddWithValue("$server",server.Trim().ToUpperInvariant());command.Parameters.AddWithValue("$item",item);
+        using var reader=command.ExecuteReader();List<BreedingLevelPrice> result=[];
+        while(reader.Read())result.Add(new(reader.GetInt64(0),reader.GetInt32(1),reader.GetInt64(2),reader.GetBoolean(3),Parse(reader.GetString(4))));
+        return result;
+    }
     internal IReadOnlyList<BreedingLevelPrice> ReadBreedingPrices(string server, DateTimeOffset from, DateTimeOffset through)
     {
         using var db = Open();

@@ -1,0 +1,7 @@
+- Relevés de prix allégés et recalculs ciblés pour limiter les ralentissements.
+- FM et Rentabilité respectent le masquage individuel et F7.
+- Saisies manuelles possibles sur le serveur consulté, sans connexion à Dofus.
+- Tableaux des données alignés, triables et dotés d’un historique daté.
+- Nourritures : budget plus lisible, plafonds colorés et accès rapide depuis les familiers.
+- Coefficients inconnus en lavande ; date au survol du coefficient dans Rentabilité.
+- L’œil et le reset du classement des runes défilent avec la liste.

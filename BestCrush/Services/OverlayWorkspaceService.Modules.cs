@@ -47,7 +47,7 @@ public sealed partial class OverlayWorkspaceService
                 s.GetRequiredService<CoefficientService>(),s.GetRequiredService<IBestCrushSettingsProvider>(),true,_stop.Token,item.DofusDbId);
             if(intent!=FocusVersion || TargetWindow!=window || _instanceIdentity!=key)return;
             if(rows.FirstOrDefault(r=>r.Key==key) is {Roll:not null} owned)
-            {_ownedStockSignature=signature;await FocusOwnedAsync(owned,server);}
+            {_ownedStockSignature=signature;await FocusOwnedAsync(owned,server,show:false);}
         }
         catch(Exception ex) when(!_stop.IsCancellationRequested){logger.LogDebug(ex,"Owned overlay roll refresh unavailable");}
         finally{Interlocked.Exchange(ref _ownedRefreshing,0);}
@@ -131,16 +131,19 @@ public sealed partial class OverlayWorkspaceService
                         s.GetRequiredService<IBestCrushSettingsProvider>(),true,_stop.Token,acquisition.ItemId);
                     var key=ForgemagedEquipmentStock.InstanceKey(lease.ServerName,acquisition.ItemId,acquisition.Uid);
                     if(rows.FirstOrDefault(row=>row.Key==key) is { } owned && intent==Volatile.Read(ref _focusIntent) && servers.IsCaptureLeaseActive(lease) && TargetWindow==window)
-                    {await FocusOwnedAsync(owned,lease.ServerName);return;}
+                    {await FocusOwnedAsync(owned,lease.ServerName,show:false);AutomaticShowRequested?.Invoke(WorkspaceOverlayKind.Profitability);return;}
                 }
                 await Task.Delay(150,_stop.Token);
             }
             using var fallbackScope=scopes.CreateScope();
             var item=await fallbackScope.ServiceProvider.GetRequiredService<ItemsService>().GetEquipmentAsync(acquisition.ItemId,_stop.Token);
             if(item is not null && intent==Volatile.Read(ref _focusIntent) && servers.IsCaptureLeaseActive(lease) && TargetWindow==window)
+            {
                 await FocusCoreAsync(item,lease.ServerName,null,acquisition.Acquisition.Kind==EquipmentAcquisitionKind.Craft?OverlayAcquisition.Craft:OverlayAcquisition.Purchase,
                     acquisition.Acquisition.PricePaid,"Jet réel indisponible",0,true,
                     ForgemagedEquipmentStock.InstanceKey(lease.ServerName,acquisition.ItemId,acquisition.Uid));
+                AutomaticShowRequested?.Invoke(WorkspaceOverlayKind.Profitability);
+            }
         }
         catch(Exception ex) when(!_stop.IsCancellationRequested){logger.LogWarning(ex,"Could not focus acquired equipment");}
     }
@@ -167,7 +170,8 @@ public sealed partial class OverlayWorkspaceService
             await FocusCoreAsync(item,server,session.Lines.ToDictionary(l=>l.Characteristic,l=>(double)l.Current!.Value),
                 acquisition?.Kind==EquipmentAcquisitionKind.Craft?OverlayAcquisition.Craft:OverlayAcquisition.Purchase,
                 cost,"Jet réel · FM",session.KnownSpent,session.UnpricedAttempts==0,view.StockKey);
-            ShowRequested?.Invoke(WorkspaceOverlayKind.Forgemaging);
+            AutomaticShowRequested?.Invoke(WorkspaceOverlayKind.Profitability);
+            AutomaticShowRequested?.Invoke(WorkspaceOverlayKind.Forgemaging);
         }
         catch(Exception ex) when(!_stop.IsCancellationRequested){logger.LogWarning(ex,"Could not focus workshop equipment");}
     }

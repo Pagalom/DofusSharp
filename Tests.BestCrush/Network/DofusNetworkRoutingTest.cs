@@ -47,7 +47,7 @@ public sealed class DofusNetworkRoutingTest
         var prices = await harness.ReadCurrentPricesAsync(type, item);
         prices.OrderBy(price => price.Quantity).Select(price => (price.Quantity, price.Price))
             .Should().Equal((1, 346L), (10, 3970L), (1000, 349980L));
-        harness.Notifications.Should().Contain(change => change.Quantity == 100);
+        harness.Notifications.Should().OnlyContain(change => change.Quantity == 0);
     }
 
     [Theory]
@@ -562,7 +562,7 @@ public sealed class DofusNetworkRoutingTest
                 139L, 1399L, 14284L, 151014L)]
     [InlineData(MarketObjectType.Resource, 200L, 104UL,
                 483L, 897L, 9179L, 85000L)]
-    public async Task JzsStackablePricesPersistAllFourLotsAndNotifyInLotOrder(
+    public async Task JzsStackablePricesPersistAllFourLotsAndNotifyOnce(
         MarketObjectType objectType, long itemId, ulong category,
         long one, long ten, long hundred, long thousand)
     {
@@ -589,10 +589,12 @@ public sealed class DofusNetworkRoutingTest
             .Select(change => (change.ObjectType, change.DofusDbId,
                                change.Quantity))
             .Should().Equal(
-                (objectType, itemId, 1),
-                (objectType, itemId, 10),
-                (objectType, itemId, 100),
-                (objectType, itemId, 1000));
+                (objectType, itemId, 0));
+
+        await harness.ReplayAsync("jzs",JzsMarket((ulong)itemId,category,
+            JzsOffer((ulong)itemId,13084,category,(ulong)one,(ulong)ten,(ulong)hundred,(ulong)thousand)),ObservedAt.AddSeconds(1));
+        harness.Notifications.Should().ContainSingle();
+        (await harness.ReadPricesAsync(objectType,itemId)).Should().HaveCount(4);
 
         harness.LastEquipment
             .GetForServer(RoutingHarness.Server)
@@ -623,7 +625,7 @@ public sealed class DofusNetworkRoutingTest
                 (1000, 85000L));
 
         harness.Notifications.Select(change => change.Quantity)
-            .Should().Equal(1, 10, 100, 1000);
+            .Should().Equal(0);
     }
 
     [Fact]
@@ -646,7 +648,7 @@ public sealed class DofusNetworkRoutingTest
                 (100, 14284L));
 
         harness.Notifications.Select(change => change.Quantity)
-            .Should().Equal(10, 100);
+            .Should().Equal(0);
     }
 
     [Fact]
@@ -665,7 +667,7 @@ public sealed class DofusNetworkRoutingTest
         (await harness.ReadPricesAsync(MarketObjectType.Resource, 200))
             .Should().Contain(quote => quote.Quantity == 1000 && quote.Price == 2_500_000);
         harness.Notifications.Select(change => change.Quantity)
-            .Should().Equal(1, 10, 1000, 1, 10, 1000);
+            .Should().Equal(0, 0);
 
         await harness.ReplayAsync("jzs", JzsMarket(200, 104,
             JzsOffer(200, 102, 104, 8_884, 164_998, 0, 3_000_000)), ObservedAt.AddSeconds(2));
@@ -694,7 +696,7 @@ public sealed class DofusNetworkRoutingTest
         (await harness.ReadPricesAsync(MarketObjectType.Rune, 100))
             .Should().HaveCount(4);
 
-        harness.Notifications.Should().HaveCount(4);
+        harness.Notifications.Should().ContainSingle();
     }
 
     [Theory]
@@ -1618,7 +1620,7 @@ public sealed class DofusNetworkRoutingTest
         prices.OrderBy(quote => quote.Quantity).Select(quote => (quote.Quantity, quote.Price))
             .Should().Equal((1, 10_000L), (10, 269_885L));
         harness.Notifications.Select(change => change.Quantity)
-            .Should().Equal(1, 10, 1000, 1, 10, 1000);
+            .Should().Equal(0, 0);
     }
 
     [Fact]

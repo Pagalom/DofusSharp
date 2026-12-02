@@ -4,7 +4,9 @@
 <section class="pet-market-overlay" aria-label="Achats et nourriture des familiers">
     <PetFoodSelector Stock="Report?.Stock" PriceTooltip="@(Report?.BestFoodValue is {} foodValue ? Report.FoodPriceTooltip(foodValue.Food.Id) : null)" Value="Report?.BestFoodValue" Loading="@(Report is null || !Report.AnalysisComplete)" ContextKey="@Report?.Server"
         UseStocks="UseStocks" SkippedCount="SkippedFoods" UseStocksChanged="UseStocksChanged" NextRequested="NextFoodRequested"
-        PreviousRequested="PreviousFoodRequested" ResetRequested="ResetFoodsRequested" />
+        PreviousRequested="PreviousFoodRequested" ResetRequested="ResetFoodsRequested">
+        <LeadingContent><button type="button" class="open-foods" title="Nourritures" aria-label="Ouvrir les nourritures" @onclick="OpenFoodsRequested"><i class="bi bi-basket" aria-hidden="true"></i></button></LeadingContent>
+    </PetFoodSelector>
     <PetFoodBudget />
     <nav class="pet-copy-tools" aria-label="Listes à actualiser">
         <button disabled="@(Report?.PetPriceChecks.Count is not >0)" aria-label="Copier les prix des familiers à actualiser"
@@ -63,6 +65,7 @@
 </section>
 
 @code {
+    [Parameter] public EventCallback OpenFoodsRequested {get;set;}
     [Parameter] public PetOpportunityReport? Report {get;set;}
     [Parameter] public bool ServerKnown {get;set;}
     [Parameter] public string? Error {get;set;}

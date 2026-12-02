@@ -41,6 +41,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
 {
     private readonly Dictionary<string,OverlayWindowView> _windows=[];
     private readonly HashSet<string> _hidden=[];
+    private readonly OverlayVisibilityIntent _visibility=new();
     private CancellationTokenSource? _hover;
     private string? _hoverKey;
     private IDispatcherTimer? _visibilityTimer;
@@ -71,6 +72,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
     public void Initialize()
     {
         workspace.ShowRequested -= Show; workspace.ShowRequested += Show;
+        workspace.AutomaticShowRequested -= ShowAutomatic; workspace.AutomaticShowRequested += ShowAutomatic;
         workspace.Changed -= RefreshCurrentPopups;workspace.Changed += RefreshCurrentPopups;
         workspace.ModuleRequested -= OpenRequestedModule;workspace.ModuleRequested += OpenRequestedModule;
         workspace.Initialize();Show(WorkspaceOverlayKind.Control);
@@ -78,9 +80,14 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
         if(_visibilityTimer is not null){_visibilityTimer.Interval=TimeSpan.FromMilliseconds(250);_visibilityTimer.Tick+=(_,_)=>RefreshContextVisibility();_visibilityTimer.Start();}
     }
     private void OpenRequestedModule(string _) => Dispatch(() => OpenMain?.Invoke());
-    public void Show(WorkspaceOverlayKind kind) => Dispatch(()=>
+    public void Show(WorkspaceOverlayKind kind) => Dispatch(()=>ShowCore(kind));
+    private void ShowAutomatic(WorkspaceOverlayKind kind)=>Dispatch(()=>ShowCore(kind,automatic:true));
+    internal void ShowCore(WorkspaceOverlayKind kind,bool automatic=false)
     {
+        // Check on the native UI thread, including requests queued before the user hid the window.
+        if(automatic && !_visibility.AllowsAutomatic(kind))return;
         var id=kind.ToString();
+        if(!automatic){_visibility.Show(kind);_hidden.Remove(id);}
         if(!_windows.TryGetValue(id,out var view))
         {
             view=new(){Id=id,Kind=kind,Title=Title(kind)};_windows.Add(id,view);
@@ -88,7 +95,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
         }
         ShowWindow(view,true);
         workspace.RefreshModule(kind);
-    });
+    }
     private void RefreshCurrentPopups() => Dispatch(()=>
     {
         bool changed=false;
@@ -125,18 +132,28 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
         ReferenceEquals(popup.Lines,lines) || popup.Lines.SequenceEqual(lines) ? popup : popup with{Lines=lines};
     public void Toggle(WorkspaceOverlayKind kind)
     { if(IsVisible(kind)) Hide(kind.ToString());else Show(kind); }
-    public void Hide(string id) => Dispatch(()=>
+    public void Hide(string id) => Dispatch(()=>HideCore(id));
+    internal void HideCore(string id)
     {
-        if(_windows.TryGetValue(id,out var view)) ShowWindow(view,false);
-    });
-    public void ToggleAll() => Dispatch(()=>
+        if(!_windows.TryGetValue(id,out var view))return;
+        _visibility.Hide(view.Kind);_hidden.Remove(id);ShowWindow(view,false);
+    }
+    public void ToggleAll() => Dispatch(()=>{Show(WorkspaceOverlayKind.Control);ToggleAllCore();});
+    internal void ToggleAllCore()
     {
-        Show(WorkspaceOverlayKind.Control);
-        var visible=_windows.Values.Where(w=>w.Visible && w.Kind!=WorkspaceOverlayKind.Control).ToArray();
-        if(visible.Length>0)
-        { _hidden.Clear();foreach(var w in visible){_hidden.Add(w.Id);ShowWindow(w,false);} }
-        else {foreach(var id in _hidden.ToArray())if(_windows.TryGetValue(id,out var w))ShowWindow(w,true);_hidden.Clear();}
-    });
+        if(_visibility.AllHidden)
+        {
+            _visibility.RestoreAll();
+            foreach(var id in _hidden.ToArray())if(_windows.TryGetValue(id,out var view))ShowWindow(view,true);
+            _hidden.Clear();
+        }
+        else
+        {
+            _visibility.HideAll();_hidden.Clear();
+            foreach(var view in _windows.Values.Where(view=>view.Visible && view.Kind!=WorkspaceOverlayKind.Control).ToArray())
+            {_hidden.Add(view.Id);ShowWindow(view,false);}
+        }
+    }
     public void TogglePin(string id)
     { if(Get(id) is { Kind:WorkspaceOverlayKind.Popup } w){w.Pinned=!w.Pinned;RefreshContextVisibility();Changed?.Invoke();} }
     public void HoverPopup(string parent, OverlayPopup popup)
@@ -324,6 +341,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
 #if WINDOWS
             view.MotionTimer?.Stop();view.MotionTimer=null;
 #endif
+            _visibility.Hide(view.Kind);
             view.Visible=false;view.RequestedVisible=false;view.Window=null;
 #if WINDOWS
             view.App=null;view.Handle=IntPtr.Zero;

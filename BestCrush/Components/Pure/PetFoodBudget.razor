@@ -1,10 +1,26 @@
 @using BestCrush.Services
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Web
 @inject BestCrushSettingsService Settings
 @implements IDisposable
-<label class="food-budget"><span>Budget nourriture</span><input type="number" min="0" step="1" placeholder="Sans limite" aria-label="Budget nourriture en kamas" value="@Settings.PetFoodBudgetKamas" @onchange="Change" /><small>K</small></label>
+<label class="food-budget"><span>Budget nourriture</span><input type="text" inputmode="numeric" placeholder="Sans limite" aria-label="Budget nourriture en kamas" value="@_text" @oninput="Input" @onchange="Commit" @onkeydown="KeyDown" /><small>K</small></label>
 @code {
-    private void Change(ChangeEventArgs args)=>Settings.PetFoodBudgetKamas=long.TryParse(args.Value?.ToString(),out var amount)?Math.Max(0,amount):null;
-    protected override void OnInitialized()=>Settings.PetFoodBudgetChanged+=Changed;
-    private void Changed()=>_=InvokeAsync(StateHasChanged);
+    private string _text="";
+    private static string Format(long? value)=>value?.ToString("#,0",CultureInfo.GetCultureInfo("fr-FR")).Replace('\u202f',' ').Replace('\u00a0',' ')??"";
+    private static bool Parse(string? text,out long? value)
+    {
+        var compact=new string((text??"").Where(c=>!char.IsWhiteSpace(c)).ToArray());
+        if(compact.Length==0){value=null;return true;}
+        if(long.TryParse(compact,NumberStyles.None,CultureInfo.InvariantCulture,out var amount)){value=amount;return true;}
+        value=null;return false;
+    }
+    private void Input(ChangeEventArgs args)
+    {if(Parse(args.Value?.ToString(),out var amount))_text=Format(amount);}
+    private void Commit(ChangeEventArgs args)
+    {if(Parse(args.Value?.ToString(),out var amount)){Settings.PetFoodBudgetKamas=amount;_text=Format(amount);}}
+    private void KeyDown(KeyboardEventArgs args)
+    {if(args.Key=="Enter")Commit(new ChangeEventArgs{Value=_text});}
+    protected override void OnInitialized(){_text=Format(Settings.PetFoodBudgetKamas);Settings.PetFoodBudgetChanged+=Changed;}
+    private void Changed()=>_=InvokeAsync(()=>{_text=Format(Settings.PetFoodBudgetKamas);StateHasChanged();});
     public void Dispose()=>Settings.PetFoodBudgetChanged-=Changed;
 }

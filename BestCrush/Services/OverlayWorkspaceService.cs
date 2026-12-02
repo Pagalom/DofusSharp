@@ -14,6 +14,7 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
     public PetFoodPreferences PetFoods {get;}=petFoods ?? new();
     public event Action? Changed;
     public event Action<WorkspaceOverlayKind>? ShowRequested;
+    public event Action<WorkspaceOverlayKind>? AutomaticShowRequested;
     public ProfitabilityOverlaySnapshot? Profitability { get; private set; }
     public OverlayProfitabilitySelection Selection { get; } = new();
     internal long FocusVersion => Interlocked.Read(ref _focusIntent);
@@ -52,10 +53,14 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
         if(petAnalysis is not null)petAnalysis.Changed+=PetInputsChanged;
         _poll = Task.Run(()=>PollAsync(_stop.Token));
     }
-    public Task FocusAsync(IItem item, string? server = null) => FocusCoreAsync(item,
-        server ?? ActiveGameServer ?? servers.ServerName, null, null, null, "Jet moyen", 0, true);
-    public async Task FocusOwnedAsync(OwnedForgemagingEquipment owned,string? server=null)
+    public Task FocusAsync(IItem item, string? server = null,bool show=true)
     {
+        if(show)Request(WorkspaceOverlayKind.Profitability);
+        return FocusCoreAsync(item,server ?? ActiveGameServer ?? servers.ServerName,null,null,null,"Jet moyen",0,true);
+    }
+    public async Task FocusOwnedAsync(OwnedForgemagingEquipment owned,string? server=null,bool show=true)
+    {
+        if(show)Request(WorkspaceOverlayKind.Profitability);
         var intent=Interlocked.Increment(ref _focusIntent);var window=TargetWindow;
         using var scope=scopes.CreateScope();
         var equipment=await scope.ServiceProvider.GetRequiredService<ItemsService>().GetEquipmentAsync(owned.Equipment.DofusDbId,_stop.Token)
@@ -81,7 +86,6 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
         if(!sameInstance)Profitability=new(item,server,label,null,null,null,null,[],[],[],fmCost,fmKnown){FocusId=_focusId};
         Notify();
         await RefreshAsync(!sameInstance);
-        ShowRequested?.Invoke(WorkspaceOverlayKind.Profitability);
     }
     public async Task RefreshAsync(bool reset = false)
     {
@@ -166,10 +170,7 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
         var pets=_pets;
         if(pets is not null && string.Equals(args.ServerName,pets.Server,StringComparison.OrdinalIgnoreCase) &&
             (args.DofusDbId==0 || pets.RelevantPriceItems.Count==0 || pets.RelevantPriceItems.Contains(args.DofusDbId))) PetInputsChanged();
-        var focused=Profitability;
-        if(string.Equals(args.ServerName,_server,StringComparison.OrdinalIgnoreCase) &&
-            (args.DofusDbId==0 || Loading || focused is null || focused.Item.DofusDbId==args.DofusDbId ||
-                focused.Ingredients.Concat(focused.RuneChecks).Any(line=>line.ItemId==args.DofusDbId))) _=RefreshAsync();
+        QueueProfitPriceRefresh(args);
     }
     private void ClientChanged()
     {
@@ -179,7 +180,7 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
             _contextWindow=window;_contextServer=server; Interlocked.Increment(ref _revision);Interlocked.Increment(ref _focusIntent);
             ReconcileEquipmentSearchServer();
             RuneRanking=[];RuneRankingServer=null;RuneInputsChanged();
-            Profitability=null;_item=null;Owned=[];OwnedServer=null;_lastFm=null;_pets=null;_modules.Clear();
+            Profitability=null;Loading=false;Error=null;_item=null;Owned=[];OwnedServer=null;_lastFm=null;_pets=null;_modules.Clear();
             _breedingSignature=null;_fmSignature=null;PetError=null;PetInputsChanged();Notify(); }
     }
     public void Dispose()

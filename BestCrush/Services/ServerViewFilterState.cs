@@ -2,8 +2,8 @@ namespace BestCrush.Services;
 
 /// <summary>
 /// In-memory server used ONLY to browse SQL-backed prices, coefficients and
-/// history. Never an authority for Dofus TCP attribution or SQLite writes.
-/// The user can temporarily inspect any server; explicit character targeting
+/// history. Manual edits explicitly target this viewed server; it never
+/// authorizes Dofus TCP attribution. Explicit character targeting
 /// or a real Dofus foreground activation returns to that character's server.
 /// </summary>
 public sealed class ServerViewFilterState

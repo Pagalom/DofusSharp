@@ -93,9 +93,11 @@ public sealed class DataWorkspacePerformanceTest
         services.AddSingleton<IDataPriorityProvider, TestDataPriorityProvider>();
         services.AddScoped<MarketPriceService>();
         services.AddSingleton<MarketSourceSelectionService>();
+        services.AddSingleton<MarketPriceReadCache>();
         services.AddSingleton<MarketDataChangeNotifier>();
         services.AddSingleton<ServerViewFilterState>();
         services.AddSingleton<CurrentDofusClientsState>();
+        services.AddSingleton(new BestCrushSettingsService(Moq.Mock.Of<Microsoft.Maui.Storage.IPreferences>()));
         string folder = Path.Combine(Path.GetTempPath(), "bestcrush-data-loading-" + Guid.NewGuid());
         Directory.CreateDirectory(folder);
         services.AddSingleton(new LiveStockRepository(Path.Combine(folder, "stocks.db")));
@@ -164,6 +166,17 @@ public sealed class DataWorkspacePerformanceTest
             Assert.Contains("data-source-server=\"B\"",html);
             Assert.Contains("value=\"333\"", html);
             Assert.DoesNotContain("value=\"222\"", html);
+
+            object FirstRow()=>((System.Collections.IEnumerable)typeof(ResourcePrices).GetField("_rows",Hidden)!.GetValue(capture.Resources)!)
+                .Cast<object>().Single(row=>(long)row.GetType().GetProperty("DofusDbId")!.GetValue(row)! ==1L);
+            var untouched=FirstRow();
+            using(var scope=provider.CreateScope())await scope.ServiceProvider.GetRequiredService<MarketPriceService>()
+                .AddObservationAsync(MarketObjectType.Resource,1200,"B",444,1,MarketPriceSource.InGameAutomatic);
+            provider.GetRequiredService<MarketDataChangeNotifier>().Notify(MarketObjectType.Resource,1200,"B",1);
+            using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                while(!(html=await renderer.Dispatcher.InvokeAsync(root.ToHtmlString)).Contains("value=\"444\""))
+                    await Task.Delay(10,timeout.Token);
+            Assert.Same(untouched,FirstRow()); // Updating one price leaves every other row intact.
 
         }
         finally

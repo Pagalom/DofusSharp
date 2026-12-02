@@ -1,0 +1,18 @@
+@using BestCrush.Services
+<div class="mount-history-backdrop" @onclick="Closed">
+    <section class="mount-history-dialog" role="dialog" aria-modal="true" aria-label="@($"Historique de {Name}")" @onclick:stopPropagation="true">
+        <header><strong>@Name</strong><button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Fermer" @onclick="Closed">×</button></header>
+        <div class="table-responsive"><table class="table table-dark table-striped align-middle">
+            <thead><tr><SortableHeader State="_sort" Column="Date" Changed="SortChanged">Date</SortableHeader><SortableHeader State="_sort" Column="Level" Changed="SortChanged">Niveau</SortableHeader><SortableHeader State="_sort" Column="Fertile" Changed="SortChanged">Fertilité</SortableHeader><SortableHeader State="_sort" Column="Price" Changed="SortChanged" CssClass="text-end">Prix</SortableHeader></tr></thead>
+            <tbody>@foreach(var row in _sort.Apply(Rows,SortValue)){<tr><td class="text-nowrap">@row.ObservedAtUtc.ToLocalTime().ToString("dd/MM/yy - HH:mm")</td><td>@row.Level</td><td>@(row.Fertile?"Fertile":"Stérile")</td><td class="text-end text-nowrap">@row.Price.ToString("N0") K</td></tr>}</tbody>
+        </table></div>
+    </section>
+</div>
+@code {
+    private readonly TableSortState _sort=new();
+    private void SortChanged()=>StateHasChanged();
+    private IComparable? SortValue(BreedingLevelPrice row)=>_sort.Column switch{"Level"=>row.Level,"Fertile"=>row.Fertile,"Price"=>row.Price,_=>row.ObservedAtUtc};
+    [Parameter] public string Name {get;set;}="";
+    [Parameter] public IReadOnlyList<BreedingLevelPrice> Rows {get;set;}=[];
+    [Parameter] public EventCallback Closed {get;set;}
+}

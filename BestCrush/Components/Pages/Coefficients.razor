@@ -39,11 +39,6 @@
                @bind:event="oninput" />
     </div>
 
-    @if (ServerViewFilter.IsBrowsingManually)
-    {
-        <p class="small text-secondary">Consultation des prix enregistrés : lecture seule. Revenir à un personnage pour modifier les valeurs.</p>
-    }
-
     @if (!string.IsNullOrWhiteSpace(_lastSavedMessage))
     {
         <div class="alert alert-success py-2">
@@ -51,24 +46,26 @@
         </div>
     }
 
-    <div class="d-flex justify-content-end mb-2"><SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" ReadOnly="@ServerViewFilter.IsBrowsingManually" Label="Source de tout l’onglet" /></div>
+    <div class="d-flex justify-content-end mb-2"><SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" Label="Source de tout l’onglet" /></div>
 
     <DataLoadingIndicator Busy="@_background.IsLoading" Failed="@(_background.Error is not null)"
                           Label="@(_rows is null ? "Chargement des données…" : "Actualisation des données…")" Retry="ReloadFromMarketAsync" />
     @if (_rows is not null)
     {
-        <PagedDataTable Items="@FilteredRows" ResetKey="@($"{ServerName}|{_searchText}")">
+        <PagedDataTable Items="@FilteredRows" ResetKey="@($"{ServerName}|{_searchText}|{_tableSort.Key}")">
             <RowContent Context="pageRows">
-        <div class="table-responsive">
+        <div class="table-responsive data-grid-scroll">
 
-            <table class="table table-dark table-striped table-hover align-middle">
+            <table class="table table-dark table-striped table-hover align-middle data-grid" style="min-width:990px">
+                <colgroup><col style="width:340px" /><col style="width:80px" /><col style="width:160px" /><col style="width:220px" /><col style="width:190px" /></colgroup>
 
                 <thead>
                     <tr>
-                        <th>Équipement</th>
-                        <th>Niveau</th>
-                        <th>Type</th>
-                        <th style="width: 20%;">Coefficient (%)</th>
+                        <SortableHeader State="_tableSort" Column="Name" Changed="SortChanged">Équipement</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Level" Changed="SortChanged">Niveau</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Type" Changed="SortChanged">Type</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Coefficient" Changed="SortChanged">Coefficient (%)</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="History" Changed="SortChanged">Historique</SortableHeader>
                     </tr>
                 </thead>
 
@@ -86,7 +83,7 @@
                                 }
                                 else { <strong>@row.Name</strong> }
                                 <OverlayFocusButton ItemId="row.DofusDbId" Name="@row.Name" ObjectType="MarketObjectType.Equipment" ServerName="@ServerName" />
-                                <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" ItemId="row.DofusDbId" ReadOnly="@ServerViewFilter.IsBrowsingManually" />
+                                <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" ItemId="row.DofusDbId" />
                             </td>
 
                             <td>
@@ -98,7 +95,7 @@
                             </td>
 
                             <td>
-                                <SourceValueInput ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="0" ReadOnly="@ServerViewFilter.IsBrowsingManually"
+                                <SourceValueInput ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="0"
                                     Value="@row.CoefficientPercent"
                                     Min="0.01"
                                     Step="0.01"
@@ -107,6 +104,7 @@
                                     Tooltip="@BuildTooltip(row)"
                                     OnChange="e => SaveCoefficientAsync(row, e)" />
                             </td>
+                            <td><DataHistoryButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" ItemId="row.DofusDbId" Name="@row.Name" RecordedAtUtc="row.LastRecordedAt" DataKind="ItemHistoryDataKind.Coefficient" /></td>
                         </tr>
                     }
 
@@ -141,6 +139,16 @@
 
     private string? _lastSavedMessage;
 
+    private readonly BestCrush.Services.TableSortState _tableSort=new();
+    private void SortChanged()=>StateHasChanged();
+    private IComparable? SortValue(CoefficientRow row)=>_tableSort.Column switch {
+        "Name"=>row.Name,
+        "Level"=>row.Level,
+        "Type"=>row.Type,
+        "Coefficient"=>row.CoefficientPercent??100,
+        "History"=>row.LastRecordedAt,
+        _=>row.Name
+    };
     private IEnumerable<CoefficientRow> FilteredRows
     {
         get
@@ -161,7 +169,7 @@
                     ));
             }
 
-            return result;
+            return _tableSort.Apply(result, SortValue, row=>row.Name);
         }
     }
 
@@ -227,6 +235,7 @@
     private async Task<List<CoefficientRow>> ReadRowsAsync(string loadedFromServer, CancellationToken cancellationToken)
     {
         using var scope = DataScopes.CreateScope();
+        var dates = await new HistoryService(scope.ServiceProvider.GetRequiredService<BestCrush.Domain.BestCrushDbContext>()).GetLatestCoefficientDatesAsync(loadedFromServer,cancellationToken);
         var itemsService = scope.ServiceProvider.GetRequiredService<ItemsService>();
         var coefficientService = scope.ServiceProvider.GetRequiredService<CoefficientService>();
         IReadOnlyCollection<Equipment> equipments =
@@ -251,6 +260,7 @@
                 CoefficientRow row = new()
                 {
                     DofusDbId = equipment.DofusDbId,
+                    LastRecordedAt = dates.TryGetValue(equipment.DofusDbId,out var recordedAt) ? recordedAt : null,
                     Name = equipment.Name,
                     Level = equipment.Level,
                     Type = equipment.Type.ToString()
@@ -298,9 +308,9 @@
         CoefficientRow row,
         ChangeEventArgs args)
     {
-        // A server picked for SQL browsing must never be a write target.
-        if (ServerViewFilter.IsBrowsingManually)
-            return;
+        // Manual edits target the viewed market, independently from game capture.
+        string server = ServerName;
+        if (string.IsNullOrWhiteSpace(server)) return;
 
         string? value = args.Value?.ToString();
 
@@ -308,22 +318,22 @@
         {
             await CoefficientService.ClearLocalAsync(
                 row.DofusDbId,
-                ServerName
+                server
             );
-            await SourceSelection.ChooseAsync(ServerName,MarketObjectType.Equipment,row.DofusDbId,0,MarketPriceSource.Manual,DataValueKind.CrushingCoefficient);
+            await SourceSelection.ChooseAsync(server,MarketObjectType.Equipment,row.DofusDbId,0,MarketPriceSource.Manual,DataValueKind.CrushingCoefficient);
 
             row.ManualCoefficient = null;
             row.GameCoefficient = null;
 
             bool refreshedFromDofocus =
                 await TryRefreshDofocusCoefficientAsync(
-                    row
+                    row, server
                 );
 
             CoefficientObservation? effective =
                 await CoefficientService.GetLatestObservationAsync(
                     row.DofusDbId,
-                    ServerName
+                    server
                 );
 
             row.CoefficientPercent =
@@ -340,10 +350,11 @@
                         : $"{row.Name} : valeurs locales réinitialisées, coefficient DoFocus utilisé."
                     : $"{row.Name} : valeurs locales réinitialisées, aucun coefficient DoFocus disponible.";
 
-            MarketDataChangeNotifier.Notify(
+            row.LastRecordedAt = DateTime.UtcNow;
+        MarketDataChangeNotifier.Notify(
                 MarketObjectType.Equipment,
                 row.DofusDbId,
-                ServerName,
+                server,
                 0
             );
 
@@ -358,12 +369,12 @@
 
         await CoefficientService.AddObservationAsync(
             row.DofusDbId,
-            ServerName,
+            server,
             coefficient,
             CoefficientSource.Manual
         );
 
-        await SourceSelection.ChooseAsync(ServerName,MarketObjectType.Equipment,row.DofusDbId,0,MarketPriceSource.Manual,DataValueKind.CrushingCoefficient);
+        await SourceSelection.ChooseAsync(server,MarketObjectType.Equipment,row.DofusDbId,0,MarketPriceSource.Manual,DataValueKind.CrushingCoefficient);
 
         row.CoefficientPercent = coefficient;
         row.Source = CoefficientSource.Manual;
@@ -373,17 +384,18 @@
         
         row.ManualCoefficient = coefficient;
 
+        row.LastRecordedAt = DateTime.UtcNow;
         MarketDataChangeNotifier.Notify(
             MarketObjectType.Equipment,
             row.DofusDbId,
-            ServerName,
+            server,
             0
         );
     }
 
     private async Task<bool>
         TryRefreshDofocusCoefficientAsync(
-            CoefficientRow row)
+            CoefficientRow row, string server)
     {
         try
         {
@@ -397,7 +409,7 @@
                 detailedItem.Coefficients
                     .Where(record =>
                         record.ServerName ==
-                            ServerName)
+                            server)
                     .OrderByDescending(record =>
                         record.LastUpdate)
                     .FirstOrDefault();
@@ -411,7 +423,7 @@
             await CoefficientService
                 .AddObservationAsync(
                     row.DofusDbId,
-                    ServerName,
+                    server,
                     dofocusCoefficient.Coefficient,
                     CoefficientSource.DofocusInitial
                 );
@@ -490,6 +502,7 @@
 
     private class CoefficientRow
     {
+        public DateTime? LastRecordedAt {get;set;}
         public required long DofusDbId { get; init; }
 
         public required string Name { get; init; }
