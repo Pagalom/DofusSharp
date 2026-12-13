@@ -32,10 +32,16 @@ public static class PersonalMarketHistoryDecoder
                 status is [{ Varint: > 1 }]) return null;
             var effects = item.Where(f => f.Number == 1).ToArray();
             if (effects.Length > 128 || effects.Any(f => f.Bytes is not { Length: > 0 and <= 1024 })) return null;
+            var effectFingerprints = new List<string>(effects.Length);
+            foreach (var effect in effects)
+            {
+                if (!CanonicalEffectFingerprint.TryCompute(effect.Bytes!, out string fingerprint)) return null;
+                effectFingerprints.Add(fingerprint);
+            }
             bool returned = status is [{ Varint: 1 }];
             // Do not use the history's ordering or its observation date as a sale identity.
             string signature = $"{id}:{quantity}:{price}:{at.UtcTicks}:{returned}:" +
-                string.Join('.', effects.Select(e => Convert.ToHexString(SHA256.HashData(e.Bytes!))).Order());
+                string.Join('.', effectFingerprints.Order());
             string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signature)));
             int occurrence = occurrences.GetValueOrDefault(hash); occurrences[hash] = occurrence + 1;
             result.Add(new(hash + ":" + occurrence, (long)id, (int)quantity, (long)price, at, returned,

@@ -39,7 +39,7 @@ public static class SoulMarketDecoder
                 Dictionary<ulong, List<ProtoField>> effects = [];
                 foreach (var effect in row.Where(x => x.Number == 5))
                 {
-                    var fields = Children(effect);
+                    var fields = EffectChildren(effect);
                     if (fields is null || Scalar(fields, 10) is not { } effectId ||
                         !effects.TryAdd(effectId, fields)) return null;
                 }
@@ -66,6 +66,21 @@ public static class SoulMarketDecoder
     }
     private static List<ProtoField>? Children(ProtoField field) =>
         field is { WireType: ProtoWireType.LengthDelimited, Bytes: { } bytes } ? ProtoWire.ReadFields(bytes) : null;
+    // Ingress field13 is an internal provenance marker, copied from the exact
+    // action ID. It is not a third soul-effect parameter. Only this verified
+    // marker may be removed; unknown effect fields keep the strict rejection.
+    private static List<ProtoField>? EffectChildren(ProtoField field)
+    {
+        var fields = Children(field);
+        if (fields is null) return null;
+        var markers = fields.Where(value => value.Number == 13).ToArray();
+        if (markers.Length == 0) return fields;
+        if (markers is not [{ WireType: ProtoWireType.Varint } marker] ||
+            Scalar(fields, 10) is not (> 0 and var code) || marker.Varint != code)
+            return null;
+        return fields.Where(value => value.Number != 13).ToList();
+    }
+
     private static List<ProtoField>? Nested(List<ProtoField> fields, int number)
     {
         var values = fields.Where(x => x.Number == number).ToArray();

@@ -31,9 +31,10 @@
                 {
                     var focusedEquipment=focusedSession.Equipments.Single();
                     <OverlayFocusButton ItemId="focusedEquipment.DofusDbId" Name="@focusedEquipment.EquipmentName" ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" />
+                    <ItemEconomicGraphButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" ItemId="focusedEquipment.DofusDbId" Name="@focusedEquipment.EquipmentName" Crushing="true" />
                 }
                 @if(row.Session is { } recalled){<button type="button" class="crush-replay" title="Réafficher ce résultat de concassage" aria-label="Réafficher ce résultat de concassage" @onclick="()=>OverlayServices.GetService<BestCrush.Services.OverlayWorkspaceService>()?.RecallCrush(recalled)"><i class="bi bi-clock-history" aria-hidden="true"></i><i class="bi bi-hammer" aria-hidden="true"></i></button>}
-                else if(row.DofusDbId > 0){<OverlayFocusButton ItemId="row.DofusDbId" Name="@row.Name" ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" />}
+                else if(row.DofusDbId > 0){<OverlayFocusButton ItemId="row.DofusDbId" Name="@row.Name" ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" /><ItemEconomicGraphButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" ItemId="row.DofusDbId.Value" Name="@row.Name" Crushing="true" />}
             </td>
             <td>@(row.Kind == CrushHistoryEntryKind.Coefficient ? "Coefficient" : "Concassage effectué")
                 @if(row.Session is { Equipments.Count: 1 } coefficientSession)
@@ -74,7 +75,7 @@
                         @foreach (var equipment in session.Equipments.OrderBy(e => e.RowY))
                         {
                             <div class="d-flex align-items-center justify-content-between gap-3 py-2 border-bottom">
-                                <span>@equipment.EquipmentName <OverlayFocusButton ItemId="equipment.DofusDbId" Name="@equipment.EquipmentName" ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" /></span><span class="text-end text-nowrap"><strong>@equipment.CoefficientPercent.ToString("0.##") %</strong><span class="small text-body-secondary d-block">@SourceName(equipment.CoefficientSource)</span></span>
+                                <span>@equipment.EquipmentName <OverlayFocusButton ItemId="equipment.DofusDbId" Name="@equipment.EquipmentName" ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" /><ItemEconomicGraphButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" ItemId="equipment.DofusDbId" Name="@equipment.EquipmentName" Crushing="true" /></span><span class="text-end text-nowrap"><strong>@equipment.CoefficientPercent.ToString("0.##") %</strong><span class="small text-body-secondary d-block">@SourceName(equipment.CoefficientSource)</span></span>
                             </div>
                             @if (Comparison(equipment) is { } result)
                             {

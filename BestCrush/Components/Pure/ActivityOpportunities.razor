@@ -305,7 +305,7 @@
                 {
                     var card = tradingCards[index];
                     int position = index;
-                    <ActivityRecommendationRow @key="card.Key" Row="card.Row" CardLayout="true" Stock="stock"
+                    <ActivityRecommendationRow @key="card.Key" Row="card.Row" ServerName="@Server" CardLayout="true" Stock="stock"
                         ListedUnits="@ListedUnitsFor(card.Row)"
                         HistoricalLots="card.HistoricalLots" TargetRoiPercent="targetRoi"
                         TradeExpanded="@(_openTrade?.Card.Key == card.Key)"
@@ -346,7 +346,7 @@
                 <tbody>
                     @foreach(var row in visible.Take(100))
                     {
-                        <ActivityRecommendationRow @key="row.Id" Row="row" ShowSource="@(Module.Length==0)"
+                        <ActivityRecommendationRow @key="row.Id" Row="row" ServerName="@Server" ShowSource="@(Module.Length==0)"
                             ListedUnits="@ListedUnitsFor(row)"
                             JobLevels="jobLevels" RespectJobLevels="respectJobLevels" />
                     }

@@ -12,6 +12,10 @@ internal sealed class EquipmentAcquisitionTracker
     private readonly Dictionary<ulong, (ulong ItemId, ulong Price)> _offers = [];
     private (DateTime At, NetworkCaptureLease Lease)? _offerContext;
     private Purchase? _pending;
+    private readonly Queue<DateTime> _unansweredRequests = new();
+    private NetworkCaptureLease? _requestLease;
+    private DateTime _lastRequestAt;
+    private bool _requestOverflow;
 
     private sealed class Purchase(PurchaseRequestObservation request, DateTime at, NetworkCaptureLease lease)
     {
@@ -20,7 +24,31 @@ internal sealed class EquipmentAcquisitionTracker
         public NetworkCaptureLease Lease { get; } = lease;
         public ulong? ItemId { get; set; }
         public bool Confirmed { get; set; }
+        public bool AnonymousConfirmationEligible { get; set; }
         public HashSet<(ulong ItemId, ulong Uid)> Added { get; } = [];
+    }
+
+    private bool BeginRequest(DateTime at, NetworkCaptureLease lease)
+    {
+        if (_requestLease != lease || at - _lastRequestAt > PurchaseWindow)
+        {
+            _unansweredRequests.Clear();
+            _requestOverflow = false;
+        }
+        while (_unansweredRequests.Count > 0 && at - _unansweredRequests.Peek() > PurchaseWindow)
+            _unansweredRequests.Dequeue();
+        bool overlapping = _requestOverflow || _unansweredRequests.Count > 0;
+        if (_unansweredRequests.Count < 64) _unansweredRequests.Enqueue(at);
+        else _requestOverflow = true;
+        _requestLease = lease;
+        _lastRequestAt = at;
+        return overlapping;
+    }
+
+    private void ConsumeRequestResult(NetworkCaptureLease lease)
+    {
+        if (_requestLease == lease && _unansweredRequests.Count > 0)
+            _unansweredRequests.Dequeue();
     }
 
     internal void RememberOffers(MarketObservation market, DofusWireMessage message, NetworkCaptureLease lease)
@@ -39,6 +67,11 @@ internal sealed class EquipmentAcquisitionTracker
         var at = message.ObservedAtUtc;
         if (message.Direction == "C→S" && (message.Key == map.PurchaseRequest || message.Key == map.CurrentPurchaseRequest))
         {
+            // A result without a proven UID cannot distinguish two overlapping
+            // requests. Only an unambiguous single outstanding request qualifies.
+            // Include stack and malformed requests too. Their later boolean
+            // response cannot be distinguished from a tracked single purchase.
+            bool overlapping = BeginRequest(at, lease);
             _pending = null;
             var decoded = message.Key == map.CurrentPurchaseRequest
                 ? CurrentPurchaseDecoder.DecodeRequest(body) : SemanticDecoders.TryDecodePurchaseRequest(body);
@@ -47,15 +80,29 @@ internal sealed class EquipmentAcquisitionTracker
                 _pending = new(request, at, lease);
                 if (_offerContext is { } context && context.Lease == lease && at >= context.At && at - context.At <= OfferWindow &&
                     _offers.TryGetValue(request.OfferId, out var known) && known.Price == request.Price)
+                {
                     _pending.ItemId = known.ItemId;
+                    _pending.AnonymousConfirmationEligible = !overlapping;
+                }
             }
             return null;
         }
 
         if (message.Direction != "S→C") return null;
+        if (message.Key == CurrentCraftDecoder.CanonicalKey && CurrentCraftDecoder.Decode(body) is { } crafted)
+            return new(crafted.ItemId, crafted.ItemUid, new(EquipmentAcquisitionKind.Craft, null, at));
         if (message.Key == map.CraftOutput &&
             SemanticDecoders.TryDecodeCraftOutput(body) is { Quantity: 1, ItemId: > 0 and <= long.MaxValue, ItemUid: > 0 } output)
             return new((long)output.ItemId, output.ItemUid, new(EquipmentAcquisitionKind.Craft, null, at));
+
+        bool? anonymousResult = null;
+        if (message.Key == CurrentPurchaseDecoder.ConfirmationKey)
+        {
+            anonymousResult = CurrentPurchaseDecoder.DecodeConfirmation(body);
+            // A valid success/failure closes one outstanding request even when
+            // it was a stack purchase that does not create acquisition state.
+            if (anonymousResult.HasValue) ConsumeRequestResult(lease);
+        }
 
         if (_pending is not { } purchase) return null;
         if (lease != purchase.Lease || at < purchase.At || at - purchase.At > PurchaseWindow)
@@ -77,7 +124,17 @@ internal sealed class EquipmentAcquisitionTracker
             _ => null
         };
 
-        if (decodedOffer is { } offer && offer.OfferId == purchase.Request.OfferId)
+        if (message.Key == CurrentPurchaseDecoder.ConfirmationKey)
+        {
+            if (anonymousResult != true ||
+                !purchase.AnonymousConfirmationEligible)
+            {
+                _pending = null;
+                return null;
+            }
+            purchase.Confirmed = true;
+        }
+        else if (decodedOffer is { } offer && offer.OfferId == purchase.Request.OfferId)
         {
             if (purchase.ItemId is { } expected && expected != offer.ItemId)
             {
@@ -87,7 +144,10 @@ internal sealed class EquipmentAcquisitionTracker
             purchase.ItemId = offer.ItemId;
         }
         else if (decodedReceipt is { Quantity: 1 } receipt && receipt.OfferId == purchase.Request.OfferId)
+        {
+            if (!purchase.Confirmed) ConsumeRequestResult(lease);
             purchase.Confirmed = true;
+        }
         else if (message.Key == "iqx" && LiveStockProtocol.Decode("iqx", message.Body) is { } stock)
         {
             foreach (var item in stock.Items.Where(item => item.Quantity == 1))

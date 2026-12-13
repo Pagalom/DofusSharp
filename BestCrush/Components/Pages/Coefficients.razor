@@ -83,6 +83,7 @@
                                 }
                                 else { <strong>@row.Name</strong> }
                                 <OverlayFocusButton ItemId="row.DofusDbId" Name="@row.Name" ObjectType="MarketObjectType.Equipment" ServerName="@ServerName" />
+                                <ItemEconomicGraphButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" ItemId="row.DofusDbId" Name="@row.Name" Crushing="true" />
                                 <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" ItemId="row.DofusDbId" />
                             </td>
 

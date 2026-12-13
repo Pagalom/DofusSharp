@@ -22,7 +22,10 @@ public sealed partial class HistoryService
     {
         var query = await BuildItemHistoryQueryAsync(serverName, searchText, levelMin, levelMax,
             equipmentType, obtainableRuneDofusDbId, itemId, options, cancellationToken);
-        query = ((IOrderedQueryable<ItemHistoryRow>)ApplyItemSort(query, sortColumn, sortDirection))
+        var sorted = (IOrderedQueryable<ItemHistoryRow>)ApplyItemSort(query, sortColumn, sortDirection);
+        query = (sortColumn == HistorySortColumn.Date && sortDirection == HistorySortDirection.Ascending
+                ? sorted.ThenBy(row => row.CaptureOrder)
+                : sorted.ThenByDescending(row => row.CaptureOrder))
             .ThenBy(row => row.ObservationId);
         return await ToPageAsync(query.Skip(Math.Max(0, options?.Skip ?? 0)), take, cancellationToken);
     }
@@ -140,7 +143,8 @@ public sealed partial class HistoryService
                         MarketPriceSource.Manual
                         ? 0
                         : 1,
-                DataKindSortOrder = 0
+                DataKindSortOrder = 0,
+                CaptureOrder = 0
             };
 
         IQueryable<ItemHistoryRow> coefficientQuery =
@@ -176,7 +180,8 @@ public sealed partial class HistoryService
                             CoefficientSource.InGameAutomatic
                             ? 1
                             : 2,
-                DataKindSortOrder = 1
+                DataKindSortOrder = 1,
+                CaptureOrder = observation.CaptureOrder
             };
 
         IQueryable<ItemHistoryRow> query =

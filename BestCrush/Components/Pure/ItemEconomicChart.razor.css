@@ -1,0 +1,12 @@
+.economic-chart{font-variant-numeric:tabular-nums}
+.economic-legend{display:flex;gap:.4rem 1rem;flex-wrap:wrap;margin-bottom:.4rem}
+.economic-legend button{display:inline-flex;align-items:center;gap:.4rem;border:0;background:transparent;color:var(--bc-text,#f4f3ed);font-size:.8rem;padding:.2rem}
+.economic-legend button>span{display:inline-block;width:18px;height:3px}.economic-legend .muted{opacity:.35}
+.economic-chart-scroll{overflow-x:auto}.economic-chart svg{display:block;width:100%;min-width:640px}
+.economic-axis{font-size:12px;line-height:24px;color:var(--bc-muted,#b9c4c2);white-space:nowrap}.economic-axis.left{text-align:right}.economic-axis.bottom{text-align:center}
+.economic-guide{stroke:var(--bc-border,#506461);stroke-width:1;opacity:.5}.economic-hit{cursor:crosshair}
+.economic-readout{display:flex;gap:.45rem 1.1rem;align-items:center;flex-wrap:wrap;min-height:2rem;font-size:.8rem;border-top:1px solid var(--bc-border,#506461);padding-top:.5rem}
+.economic-readout .purchase{color:#e4c27a}.economic-readout .craft{color:#87c6db}.economic-readout .coefficient{color:#c4b5fd}
+.economic-profit-count{display:flex;align-items:baseline;gap:1rem;margin-top:.5rem;font-size:.8rem}.economic-profit-count strong{color:#a0cba9}
+.economic-profit-count small,.economic-note{color:var(--bc-muted,#b9c4c2);font-size:.75rem}.economic-note{margin-top:.6rem;margin-bottom:0}
+.economic-empty{padding:3rem 1rem;text-align:center;color:var(--bc-muted,#b9c4c2);font-size:.85rem}

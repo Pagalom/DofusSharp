@@ -12,6 +12,8 @@ public partial class Server
     {
         double gain = GetEffectiveBenefit(item);
         double? displayGain = double.IsFinite(gain) && gain != double.MinValue ? gain : null;
-        return new(item.AdjustedRuneValue, displayGain, item.AdjustedRuneValue - displayGain);
+        return new(item.AdjustedRuneValue, displayGain, item.AdjustedRuneValue - displayGain,
+            item.FocusedCharacteristic, item.FocusedCharacteristic is { } focus
+                ? item.Runes.Keys.FirstOrDefault(rune => rune.Characteristic == focus)?.DofusDbIconId : null);
     }
 }

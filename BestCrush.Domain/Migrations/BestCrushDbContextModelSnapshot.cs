@@ -31,6 +31,9 @@ namespace BestCrush.Domain.Migrations
 
             modelBuilder.Entity("BestCrush.Domain.Models.CoefficientObservation", b =>
                 {
+                    b.Property<int>("CaptureOrder")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");

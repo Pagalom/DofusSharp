@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-
 namespace BestCrush.Network.Protocol;
 
 public sealed record PetItemReading(int Level, long? Experience, string Variant, bool Legendary, bool TradeRestricted);
@@ -41,7 +39,8 @@ public static class PetMarketDecoder
             {
                 legendary |= code is 2862 or 2864 or 1175;
                 // Keep additional powers distinct. XP and native numeric stats must not split levels.
-                variant.Add(Convert.ToHexString(SHA256.HashData(bytes)));
+                if (!CanonicalEffectFingerprint.TryCompute(bytes, out string fingerprint)) return null;
+                variant.Add(fingerprint);
             }
         }
         if (level is null) return null;

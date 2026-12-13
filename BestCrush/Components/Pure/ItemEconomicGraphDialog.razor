@@ -1,0 +1,57 @@
+@using BestCrush.Services
+@using BestCrush.Domain.Models
+@implements IAsyncDisposable
+@using Microsoft.JSInterop
+@using Microsoft.Extensions.DependencyInjection
+@inject ItemEconomicGraphState GraphState
+@inject ItemEconomicGraphService Graphs
+@inject MarketDataChangeNotifier MarketChanges
+@inject IServiceProvider Services
+@inject Microsoft.Extensions.Logging.ILogger<ItemEconomicGraphDialog> Logger
+
+@if (_request is { } request)
+{
+    <div class="economic-graph-backdrop" @onclick="GraphState.Close">
+        <section @ref="_dialog" class="economic-graph-dialog" role="dialog" aria-modal="true" aria-label="@($"Évolution de {request.Name}")"
+                 tabindex="-1" @onkeydown="KeyDown" @onclick:stopPropagation>
+            <header>
+                <span><strong>@request.Name</strong><small>@request.ServerName</small></span>
+                <button class="btn btn-sm btn-outline-secondary" type="button" title="Fermer" aria-label="Fermer" @onclick="GraphState.Close"><i class="bi bi-x-lg"></i></button>
+            </header>
+            <div class="economic-graph-toolbar">
+                <div class="btn-group" role="group" aria-label="Axe horizontal">
+                    <button class="btn btn-sm @(!_iterations ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@(!_iterations)" @onclick="() => _iterations=false">Dates</button>
+                    @if (request.Crushing && _snapshot?.CanCrush == true)
+                    {
+                        <button class="btn btn-sm @(_iterations ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@_iterations" @onclick="() => _iterations=true">Concassages</button>
+                    }
+                </div>
+                @if (_iterations)
+                {
+                    <span class="economic-estimation" title="@_snapshot?.ProjectionModel">Estimation</span>
+                    <select class="form-select form-select-sm" aria-label="Nombre de concassages projetés" @bind="_horizon">
+                        <option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option>
+                    </select>
+                }
+                else
+                {
+                    <select class="form-select form-select-sm" aria-label="Période" @bind="_days">
+                        <option value="7">7 jours</option><option value="30">30 jours</option><option value="60">60 jours</option>
+                    </select>
+                }
+            </div>
+            @if (_snapshot is { } snapshot)
+            {
+                <ItemEconomicChart Snapshot="snapshot" Iterations="_iterations" Horizon="_horizon" Days="_days" Crushing="request.Crushing" />
+            }
+            else if (_loading)
+            {
+                <div class="economic-graph-status" role="status" aria-label="Chargement du graphique"><i class="bi bi-hourglass-split"></i></div>
+            }
+            @if (_error is not null)
+            {
+                <div class="economic-graph-error" role="status">@_error <button class="btn btn-sm btn-outline-secondary" @onclick="ReloadAsync" title="Réessayer" aria-label="Réessayer"><i class="bi bi-arrow-clockwise"></i></button></div>
+            }
+        </section>
+    </div>
+}

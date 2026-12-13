@@ -2,15 +2,21 @@
 @using BestCrush.Domain.Services
 @using BestCrush.Services
 @using BestCrush.Components.Overlays
-    <span class="coefficient-value @(IsUnknown?"unknown":IsDofocus?"dofocus":null)" tabindex="0">
+    <span class="coefficient-value @(IsUnknown?"unknown":IsDofocus?"dofocus":null)" tabindex="0"
+          data-bs-toggle="@(FloatingTooltip ? "tooltip" : null)" data-bs-title="@(FloatingTooltip ? ObservationLabel : null)
+          data-bs-custom-class="multiline-tooltip">
         @(IsUnknown?"[100 %]":$"{Value:N1} %")
+        @if (!FloatingTooltip)
+        {
         <span class="coefficient-tip" role="tooltip"><span class="coefficient-tip-panel">
             <MarketFreshnessIcon Freshness="@(ObservedAtUtc is {} at?PetDataFreshness.Price(at):DataFreshness.Stale)"
                 IsDofocus="IsDofocus" IsUnknown="IsUnknown" LabelOverride="@ObservationLabel" />
             <span class="coefficient-name">@ItemName</span><strong class="@(IsUnknown?"unknown":null)">@(IsUnknown?"[100 %]":$"{Value:N2} %")</strong>
         </span></span>
+        }
     </span>
 @code {
+    [Parameter] public bool FloatingTooltip {get;set;}
     [Parameter] public double? Value {get;set;}
     [Parameter] public string ItemName {get;set;}="";
     [Parameter] public DateTime? ObservedAtUtc {get;set;}

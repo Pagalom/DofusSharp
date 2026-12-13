@@ -12,6 +12,7 @@ internal sealed record ForgemagingWireResult(int Code, ForgemagingWireItem? Item
 /// <summary>Bounded equipment and workshop decoding. No heuristic scan through arbitrary messages.</summary>
 internal static class LiveForgemagingProtocol
 {
+    internal const string ReadyKey = "smithmagic_ready";
     internal static List<ProtoField>? Fields(byte[] body) => body.Length <= 16384 ? ProtoWire.ReadFields(body) : null;
     internal static ulong? Scalar(List<ProtoField>? fields, int number)
     {
@@ -66,8 +67,14 @@ internal static class LiveForgemagingProtocol
     {
         var root = Fields(body);
         var description = Child(root, 3);
-        if (Scalar(description, 4) is not > 0 || Float(root, 2) is not { } sink || Item(Child(description, 1)) is not { } item) return null;
-        return (item, Math.Round(sink, 4));
+        if (Scalar(description, 4) is not > 0 || Item(Child(description, 1)) is not { } item) return null;
+        var provenance = root?.Where(field => field.Number == 13).ToArray();
+        bool ingress = provenance is { Length: > 0 };
+        if (ingress && Scalar(root, 13) != item.Uid) return null;
+        // The new non-optional protobuf float omits its default zero. The UID
+        // marker identifies the verified 3.8 schema; legacy packets keep their gate.
+        double? sink = root!.Any(field => field.Number == 2) ? Float(root, 2) : ingress ? 0 : null;
+        return sink is { } value ? (item, Math.Round(value, 4)) : null;
     }
 
     // Six controlled 3.7.13.17 trials: result 1; description 2 -> pool 2, pool direction 3, item 4.
@@ -76,9 +83,16 @@ internal static class LiveForgemagingProtocol
         var root = Fields(body);
         if (Scalar(root, 1) is not (>= 1 and <= 4) || root is null) return null;
         int code = (int)Scalar(root, 1)!.Value;
+        var provenance = root.Where(field => field.Number == 13).ToArray();
+        bool ingress = provenance.Length != 0;
+        if (ingress && (provenance is not [{ WireType: ProtoWireType.Varint } marker] || marker.Varint != (ulong)code))
+            return null;
         var description = Child(root, 2);
         if (description is null)
             return code == 3 && root.Count == 1 ? new(code, null, null, null) : null;
+        // In 3.8, the shared result also carries ordinary craft output.
+        // Only an explicitly present pool status identifies the FM branch.
+        if (ingress && !description.Any(field => field.Number == 3)) return null;
         var item = Item(Child(description, 4));
         if (item is null || item.Quantity != 1) return null;
         double? sink = description.Any(f => f.Number == 2) ? Float(description, 2) : 0;

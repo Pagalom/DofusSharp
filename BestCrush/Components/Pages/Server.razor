@@ -281,7 +281,7 @@
                             <div class="p-0" @key="item.Equipment.DofusDbId">
                                 <CrushingResultCard Equipment="item.Equipment" ServerName="@ServerName"
                                                     InitiallyExpanded="@(StockItemId == item.Equipment.DofusDbId)" Focus="() => FocusInOverlay(item.Equipment)"
-                                                    RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost"
+                                                    RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost" Coefficient="item.Coefficient"
                                                     GainLabel="@(UseStockCalculation ? "Gain après achats" : "Gain estimé")">
                                     <Identity><span class="result-identity"><StockItemArtwork ItemId="item.Equipment.DofusDbId" Stock="artworkStock"><MarketItemPicture IconId="item.Equipment.DofusDbIconId" /></StockItemArtwork><span><span class="result-name"><CopyTextButton Value="@item.Equipment.Name" Tooltip="Copier le nom de l’équipement">@item.Equipment.Name</CopyTextButton></span><small>@item.Equipment.Type.ToDisplayName() · Niv. @item.Equipment.Level</small></span></span></Identity>
                                     <ChildContent>
@@ -309,7 +309,7 @@
                             <div class="p-0" @key="item.Equipment.DofusDbId">
                                 <CrushingResultCard Equipment="item.Equipment" ServerName="@ServerName"
                                                     InitiallyExpanded="@(StockItemId == item.Equipment.DofusDbId)" Focus="() => FocusInOverlay(item.Equipment)"
-                                                    RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost"
+                                                    RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost" Coefficient="item.Coefficient"
                                                     GainLabel="@(UseStockCalculation ? "Gain après achats" : "Gain estimé")">
                                     <Identity><span class="result-identity"><StockItemArtwork ItemId="item.Equipment.DofusDbId" Stock="artworkStock"><MarketItemPicture IconId="item.Equipment.DofusDbIconId" /></StockItemArtwork><span><span class="result-name"><CopyTextButton Value="@item.Equipment.Name" Tooltip="Copier le nom de l’équipement">@item.Equipment.Name</CopyTextButton></span><small>@item.Equipment.Type.ToDisplayName() · Niv. @item.Equipment.Level</small></span></span></Identity>
                                     <ChildContent>
@@ -356,6 +356,7 @@
                             <CrushingResultCard Equipment="item" ServerName="@ServerName"
                                                 InitiallyExpanded="@(StockItemId == item.DofusDbId)" Focus="() => FocusInOverlay(item)"
                                                 Purchase="@_baseCalculations.GetValueOrDefault(item.DofusDbId)?.EquipmentCost"
+                                                Coefficient="@_coefficients.GetValueOrDefault(item.DofusDbId)"
                                                 Craft="@(UseStockCalculation && _stockPlans.TryGetValue(item.DofusDbId, out var detailPlan) ? StockCrushingProjection.RemainingCost(detailPlan) : _craftCostsByItem.GetValueOrDefault(item.DofusDbId))">
                                 <Identity><span class="result-identity"><StockItemArtwork ItemId="item.DofusDbId" Stock="artworkStock"><MarketItemPicture IconId="item.DofusDbIconId" /></StockItemArtwork><span><span class="result-name"><CopyTextButton Value="@item.Name" Tooltip="Copier le nom de l’équipement">@item.Name</CopyTextButton></span><small>@item.Type.ToDisplayName() · Niv. @item.Level</small></span></span></Identity>
                                 <CollapsedStatus><span class="badge text-bg-secondary">Données manquantes</span></CollapsedStatus>

@@ -13,15 +13,36 @@ internal sealed class NetworkDebugWriter(
     int dofusPort)
 {
     private ProtocolMap? protocolMap;
+    private string? _capturedClientBuild;
 
     private string? _debugSessionDirectory;
     private string? _wireDebugPath;
     private string? _eventsDebugPath;
 
     internal void SetProtocolMap(
-        ProtocolMap? map)
+        ProtocolMap? map, string? capturedClientBuild = null)
     {
+        capturedClientBuild = string.IsNullOrWhiteSpace(capturedClientBuild) ? null : capturedClientBuild;
+        if (protocolMap?.ClientBuild != map?.ClientBuild || _capturedClientBuild != capturedClientBuild)
+        {
+            // A profile change must not append new-version bytes under old metadata.
+            _debugSessionDirectory = _wireDebugPath = _eventsDebugPath = null;
+        }
         protocolMap = map;
+        _capturedClientBuild = capturedClientBuild;
+    }
+
+    internal static string SerializeWireMessage(DofusWireMessage message)
+    {
+        var body = message.RawBody ?? message.Body;
+        return JsonSerializer.Serialize(new
+        {
+            utc = message.ObservedAtUtc,
+            direction = message.Direction,
+            key = message.RawKey ?? message.Key,
+            bodyLength = body.Length,
+            bodyBase64 = Convert.ToBase64String(body)
+        });
     }
 
     internal async Task WriteWireDebugAsync(
@@ -40,23 +61,7 @@ internal sealed class NetworkDebugWriter(
             return;
         }
 
-        string json =
-            JsonSerializer.Serialize(
-                new
-                {
-                    utc =
-                        message.ObservedAtUtc,
-                    direction =
-                        message.Direction,
-                    key =
-                        message.Key,
-                    bodyLength =
-                        message.Body.Length,
-                    bodyBase64 =
-                        Convert.ToBase64String(
-                            message.Body)
-                }
-            );
+        string json = SerializeWireMessage(message);
 
         await File.AppendAllTextAsync(
             _wireDebugPath,
@@ -139,7 +144,9 @@ internal sealed class NetworkDebugWriter(
                 [
                     "BESTCRUSH NETWORK DEBUG",
                     $"CreatedLocal: {DateTime.Now:O}",
-                    $"ClientBuild: {protocolMap?.ClientBuild ?? "unknown"}",
+                    $"ClientBuild: {_capturedClientBuild ?? protocolMap?.ClientBuild ?? "unknown"}",
+                    $"ReferenceClientBuild: {protocolMap?.ClientBuild ?? "unknown"}",
+                    $"ClientBuildSource: {(_capturedClientBuild is null ? "reference profile" : "active ingress profile")} (runtime not verified)",
                     $"TCP port: {dofusPort}",
                     currentServerState.AutomaticRoutingEnabled
                         ? "Server: automatic per verified Game TCP window (SQL view filter ignored)"

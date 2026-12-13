@@ -1,2 +1,7 @@
 .crush-summary-focus { display:inline-flex; align-items:center; gap:.25rem; color:var(--bc-gold); }
 .crush-summary-focus img { object-fit:contain; }
+
+.crush-header-stats { display:flex; flex:0 0 auto; flex-wrap:nowrap; justify-content:flex-end; align-items:center; gap:.65rem 1rem; }
+.crush-header-stats .result-stat { min-width:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
+
+.crush-summary-focus-slot { display:inline-flex; flex:0 0 3rem; width:3rem; align-items:center; justify-content:center; }

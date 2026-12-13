@@ -190,6 +190,8 @@ public sealed class LiveForgemagingService : IDisposable
                     _putUid = LiveForgemagingProtocol.Scalar(fields, 1) ?? 0;
                     if (_putUid == _targetUid && LiveForgemagingProtocol.Scalar(fields, 3) is { } rawQuantity && unchecked((long)rawQuantity) < 0)
                     { InvalidateJet(); _status = "Objet retiré de l’atelier. Déposez un objet pour reprendre le suivi."; }
+                    if (_putUid > 0 && LiveForgemagingProtocol.Scalar(fields, 13) == _putUid)
+                        ApplyTrackingUpdate(_tracker?.Observe(message.Direction, message.Key, message.Body, message.ObservedAtUtc));
                 }
                 else ApplyTrackingUpdate(_tracker?.Observe(message.Direction, message.Key, message.Body, message.ObservedAtUtc));
             }

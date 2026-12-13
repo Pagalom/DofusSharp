@@ -1,0 +1,194 @@
+@using System.Globalization
+@using BestCrush.Services
+@using BestCrush.Domain.Models
+
+<div class="economic-chart">
+    <div class="economic-legend" role="group" aria-label="Courbes">
+        @foreach (var series in _series)
+        {
+            <button type="button" aria-pressed="@(!_hidden.Contains(series.Key))" class="@(_hidden.Contains(series.Key) ? "muted" : null)" @onclick="() => Toggle(series.Key)"
+                    title="@(series.Key == "craft" && !Iterations ? "Coût reconstitué avec la recette actuelle et les prix connus à chaque date" : series.Key == "coefficient" && Iterations ? Snapshot.ProjectionModel : series.Key == "purchase" && Iterations ? OffersLabel : null)">
+                <span style="background:@series.Color"></span>@series.Label
+            </button>
+        }
+    </div>
+    @if (_rows.Count == 0 || !_series.Any(series => series.Values.Any(value => value is not null)))
+    {
+        <p class="economic-empty">Aucun relevé.</p>
+    }
+    else
+    {
+        <div class="economic-chart-scroll">
+        <svg viewBox="0 0 1000 370" role="img" aria-label="@(Iterations ? "Prix et coefficient projetés par concassage" : "Historique des prix et coefficients")">
+            <title>@(Iterations ? "Croisements au seuil de rentabilité, aux prix de runes retenus" : "Prix et coefficients par date")</title>
+            @for (int tick = 0; tick <= 4; tick++)
+            {
+                double y = Top + Height*tick/4;
+                <line x1="85" x2="915" y1="@N(y)" y2="@N(y)" class="economic-guide" />
+                @if (_hasPrices || _coupled)
+                {
+                    <foreignObject x="0" y="@N(y-10)" width="75" height="24"><div class="economic-axis left">@Short(_priceHigh*(4-tick)/4)</div></foreignObject>
+                }
+                @if (_hasCoefficient)
+                {
+                    <foreignObject x="922" y="@N(y-10)" width="78" height="24"><div class="economic-axis">@Short(_coefficientHigh*(4-tick)/4)</div></foreignObject>
+                }
+            }
+            @if (_hasPrices || _coupled)
+            { <foreignObject x="20" y="0" width="60" height="22"><div class="economic-axis left">K</div></foreignObject> }
+            @if (_hasCoefficient)
+            { <foreignObject x="928" y="0" width="65" height="22"><div class="economic-axis">%</div></foreignObject> }
+            @for (int tick = 0; tick <= 4; tick++)
+            {
+                double x = Left + Width*tick/4;
+                <foreignObject x="@N(x-60)" y="320" width="120" height="25"><div class="economic-axis bottom">@XLabel(tick/4d)</div></foreignObject>
+            }
+            @if (Iterations)
+            { <foreignObject x="85" y="347" width="830" height="22"><div class="economic-axis bottom">Concassages</div></foreignObject> }
+            @foreach (var series in _series.Where(series => !_hidden.Contains(series.Key)))
+            {
+                @foreach (var path in Paths(series))
+                { <polyline points="@path" fill="none" stroke="@series.Color" stroke-width="2.3" stroke-dasharray="@(Iterations ? "6 4" : null)" /> }
+                @for (int i = 0; i < _rows.Count; i++)
+                {
+                    if (series.Values[i] is not { } value) continue;
+                    int index = i;
+                    <circle cx="@N(X(i))" cy="@N(Y(value,series))" r="@(Iterations && i>0 ? "2" : "3")" fill="@series.Color" />
+                    <circle cx="@N(X(i))" cy="@N(Y(value,series))" r="8" fill="transparent" tabindex="0" class="economic-hit"
+                            @onpointerenter="() => _hover=index" @onfocus="() => _hover=index" aria-label="@PointLabel(i)">
+                        <title>@PointLabel(i)</title>
+                    </circle>
+                }
+            }
+            @if (Iterations && _coupled)
+            {
+                @foreach (var limit in Limits())
+                {
+                    <line x1="@N(X(limit.Index))" x2="@N(X(limit.Index))" y1="20" y2="300" stroke="@limit.Color" stroke-width="1" stroke-dasharray="2 5" opacity=".7">
+                        <title>@limit.Label : premier concassage non rentable, @limit.Index</title>
+                    </line>
+                }
+            }
+        </svg>
+        </div>
+        @if (_rows.Count>0)
+        {
+            var row = _rows[Math.Clamp(_hover ?? 0,0,_rows.Count-1)];
+            <div class="economic-readout" aria-live="polite">
+                <span>@RowLabel(row)</span>
+                @if (row.Purchase is { } purchase) { <span class="purchase">Achat <strong>@Money(purchase)</strong></span> }
+                @if (row.Craft is { } craft) { <span class="craft">Craft <strong>@Money(craft)</strong></span> }
+                @if (Crushing && row.Coefficient is { } coefficient)
+                { <span class="coefficient" title="@(Iterations ? Snapshot.ProjectionModel : null)">Coefficient <strong>@(Iterations && Snapshot.CoefficientSource == CoefficientSource.Unknown ? $"[{coefficient:N2} %]" : $"{coefficient:N2} %")</strong></span> }
+            </div>
+        }
+        @if (Iterations && _coupled)
+        {
+            <div class="economic-profit-count" title="Nombre estimé d’objets encore rentables individuellement, taxe de mise en vente comprise">
+                @if (Snapshot.PurchaseCost is not null) { <span>Achat <strong>@ProfitableCount(false)</strong></span> }
+                @if (Snapshot.CraftCost is not null) { <span>Craft <strong>@ProfitableCount(true)</strong></span> }
+                <small>concassages rentables estimés</small>
+            </div>
+        }
+        @if (Iterations && !_coupled)
+        { <p class="economic-note">Prix des runes incomplets.</p> }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ItemEconomicGraphSnapshot Snapshot { get; set; } = default!;
+    [Parameter] public bool Iterations { get; set; }
+    [Parameter] public bool Crushing { get; set; }
+    [Parameter] public int Horizon { get; set; } = 50;
+    [Parameter] public int Days { get; set; } = 60;
+    private const double Left=85, Top=20, Width=830, Height=280;
+    private readonly HashSet<string> _hidden=[];
+    private List<Row> _rows=[];
+    private List<Series> _series=[];
+    private bool _coupled,_hasPrices,_hasCoefficient;
+    private double _priceHigh,_coefficientHigh;
+    private int? _hover;
+    private DateTime _from,_to;
+    private sealed record Row(DateTime? At,int Iteration,double? Purchase,double? Craft,double? Coefficient,double? Revenue);
+    private sealed record Series(string Key,string Label,string Color,double?[] Values);
+
+    protected override void OnParametersSet()
+    {
+        _hover=null;
+        _rows=Iterations
+            ? ItemEconomicGraphService.Project(Snapshot,Math.Clamp(Horizon,1,200))
+                .Select(p=>new Row(null,p.Iteration,p.Purchase,p.Craft,p.Coefficient,p.NetRuneValue)).ToList()
+            : HistoryRows();
+        _to=DateTime.UtcNow;
+        _from=_to.AddDays(-Math.Clamp(Days,1,60));
+        _coupled=Iterations && Snapshot.NetRuneValueAt100 is >0;
+        _hasPrices=_rows.Any(row=>row.Purchase is not null || row.Craft is not null);
+        _hasCoefficient=Crushing && _rows.Any(row=>row.Coefficient is not null);
+        _priceHigh=Math.Max(1,_rows.SelectMany(row=>new[]{row.Purchase,row.Craft,_coupled?row.Revenue:null})
+            .Where(value=>value is {} v && double.IsFinite(v)).Select(value=>value!.Value).DefaultIfEmpty(0).Max()*1.08);
+        _coefficientHigh=_coupled?_priceHigh/Snapshot.NetRuneValueAt100!.Value*100
+            :Math.Max(1,_rows.Select(row=>row.Coefficient).Where(value=>value is {} v && double.IsFinite(v)).Select(value=>value!.Value).DefaultIfEmpty(0).Max()*1.08);
+        _series=[];
+        if(_rows.Any(row=>row.Purchase is not null))_series.Add(new("purchase","Achat","#e4c27a",_rows.Select(row=>row.Purchase).ToArray()));
+        if(_rows.Any(row=>row.Craft is not null))_series.Add(new("craft",Iterations?"Craft":"Craft reconstitué","#87c6db",_rows.Select(row=>row.Craft).ToArray()));
+        if(_hasCoefficient)_series.Add(new("coefficient","Coefficient","#c4b5fd",_rows.Select(row=>row.Coefficient).ToArray()));
+    }
+    private void Toggle(string key){if(!_hidden.Add(key))_hidden.Remove(key);}
+    private List<Row> HistoryRows()
+    {
+        var from=DateTime.UtcNow.AddDays(-Math.Clamp(Days,1,60));
+        var history=Snapshot.History.OrderBy(point=>point.AtUtc).ToArray();
+        var selected=history.Where(point=>point.AtUtc>=from).ToList();
+        if(history.LastOrDefault(point=>point.AtUtc<from) is { } previous)
+            selected.Insert(0,previous with { AtUtc=from });
+        return selected.Select(point=>new Row(point.AtUtc,0,point.Purchase,point.Craft,Crushing?point.Coefficient:null,null)).ToList();
+    }
+    private double X(int index)=>Left+Width*(Iterations?_rows[index].Iteration/(double)Math.Max(1,Horizon):Math.Clamp((_rows[index].At!.Value-_from).TotalSeconds/(_to-_from).TotalSeconds,0,1));
+    private double Y(double value,Series series)=>Top+Height*(1-value/(series.Key=="coefficient"?_coefficientHigh:_priceHigh));
+    private IEnumerable<string> Paths(Series series)
+    {
+        List<string> points=[];
+        for(int i=0;i<_rows.Count;i++)
+        {
+            if(series.Values[i] is { } value && double.IsFinite(value))points.Add($"{N(X(i))},{N(Y(value,series))}");
+            else if(points.Count>0){yield return string.Join(' ',points);points.Clear();}
+        }
+        if(points.Count>0)yield return string.Join(' ',points);
+    }
+    private IEnumerable<(int Index,string Label,string Color)> Limits()
+    {
+        foreach(var (craft,label,color) in new[]{(false,"Achat","#e4c27a"),(true,"Craft","#87c6db")})
+        {
+            var index=_rows.FindIndex(row=>row.Iteration>0 && row.Revenue is { } value && (craft?row.Craft:row.Purchase) is { } cost && value<=cost);
+            if(index>=0)yield return(index,label,color);
+        }
+    }
+    private string ProfitableCount(bool craft)
+    {
+        int count=0;
+        foreach(var row in _rows.Where(row=>row.Iteration>0))
+        {
+            if(row.Revenue is not { } revenue || (craft?row.Craft:row.Purchase) is not { } cost)return "—";
+            if(revenue<=cost)return count.ToString("N0");
+            count++;
+        }
+        return $"≥ {count:N0}";
+    }
+    private string RowLabel(Row row)=>Iterations?row.Iteration==0?"Actuel":$"Concassage {row.Iteration}":row.At!.Value.ToLocalTime().ToString("dd/MM/yy HH:mm");
+    private string PointLabel(int index)
+    {
+        var row=_rows[index];
+        return string.Join(" · ",new[]{RowLabel(row),row.Purchase is {} p?$"Achat {Money(p)}":null,row.Craft is {} c?$"Craft {Money(c)}":null,
+            row.Coefficient is {} coefficient?Iterations && Snapshot.CoefficientSource==CoefficientSource.Unknown
+                ?$"Coefficient [{coefficient:N2} %] · hypothèse":$"Coefficient {coefficient:N2} %":null,
+            Iterations && row.Revenue is {} revenue?$"Runes nettes {Money(revenue)}":null,
+            Iterations && row.Purchase is not null?OffersLabel:null}.Where(value=>value is not null));
+    }
+    private string OffersLabel => Snapshot.PurchaseOffersObservedAtUtc is { } at
+        ? $"Offres vues le {at.ToLocalTime():dd/MM/yy HH:mm} · dernier coût prolongé au-delà"
+        : "Dernier coût connu prolongé";
+    private string XLabel(double fraction)=>Iterations?Math.Round(Horizon*fraction).ToString("N0"):_from.AddTicks((long)((_to-_from).Ticks*fraction)).ToLocalTime().ToString("dd/MM");
+    private static string N(double value)=>value.ToString("0.##",CultureInfo.InvariantCulture);
+    private static string Money(double value)=>$"{value:N0} K";
+    private static string Short(double value)=>value>=1000000?$"{value/1000000:0.#} M":value>=1000?$"{value/1000:0.#} k":$"{value:0.##}";
+}

@@ -19,6 +19,7 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
     private ulong? _remaining;
     private ForgemagingRune? _rune;
     private bool _request, _consumed;
+    private bool _ingressSlot, _ingressReady;
     private long _sequence;
     internal string? LastGapReason { get; private set; }
     internal void RefreshRunes(IReadOnlyList<ForgemagingRune> values) => _runes = values;
@@ -34,6 +35,40 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
         if (_before is null) return ForgemagingTrackingUpdate.Ignored;
         if (direction == "C→S")
         {
+            if (key == "jys")
+            {
+                var slot = LiveForgemagingProtocol.Fields(body);
+                ulong? slotUid = LiveForgemagingProtocol.Scalar(slot, 1);
+                ulong? rawQuantity = LiveForgemagingProtocol.Scalar(slot, 3);
+                if (slotUid is not > 0 || LiveForgemagingProtocol.Scalar(slot, 13) != slotUid || rawQuantity is null)
+                    return ForgemagingTrackingUpdate.Ignored;
+                long quantity = unchecked((long)rawQuantity.Value);
+                if (slotUid == _targetUid) return ForgemagingTrackingUpdate.Ignored;
+                if (_consumed) return Gap("rune-slot-changed-during-attempt");
+                if (quantity <= 0)
+                {
+                    if (slotUid != _runeUid) return ForgemagingTrackingUpdate.Ignored;
+                    _runeUid = 0;
+                }
+                else _runeUid = slotUid.Value;
+                _ingressSlot = true; _ingressReady = false;
+                _rune = null; _remaining = null; _request = false;
+                return ForgemagingTrackingUpdate.Ignored;
+            }
+            if (key == LiveForgemagingProtocol.ReadyKey)
+            {
+                // Ready has no rune UID in 3.8. The only possible rune is the
+                // slot confirmed by its own subsequent catalogue description.
+                var ready = LiveForgemagingProtocol.Fields(body);
+                ulong? value = ready?.Any(field => field.Number == 1) == true
+                    ? LiveForgemagingProtocol.Scalar(ready, 1) : 0;
+                if (value is null or > 1) return Gap("ready-request-unrecognized");
+                if (!_ingressSlot || _rune is null || _runeUid == 0) return ForgemagingTrackingUpdate.Ignored;
+                if (value == 0) { _ingressReady = false; _request = false; return ForgemagingTrackingUpdate.Ignored; }
+                if (_consumed) return Gap("overlapping-ready-requests");
+                _ingressReady = true; _request = true;
+                return ForgemagingTrackingUpdate.Ignored;
+            }
             if (key != "jxu") return ForgemagingTrackingUpdate.Ignored;
             var fields = LiveForgemagingProtocol.Fields(body);
             ulong? uid = LiveForgemagingProtocol.Scalar(fields, 1);
@@ -59,6 +94,7 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
         {
             var mutation = LiveStockProtocol.Decode(key, body);
             if (mutation is null || mutation.Uid != _runeUid || _rune is null) return ForgemagingTrackingUpdate.Ignored;
+            if (_ingressSlot && !_ingressReady) return Gap("consumption-without-ready");
             ulong quantity = key == "iqm" ? 0 : mutation.Quantity;
             if (_remaining is { } old)
             {

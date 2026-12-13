@@ -12,7 +12,8 @@ IDataPriorityProvider dataPriorityProvider)
         double coefficientPercent,
         CoefficientSource source,
         CancellationToken cancellationToken = default,
-        DateTime? observedAtUtc = null)
+        DateTime? observedAtUtc = null,
+        int captureOrder = 0)
     {
         if(source==CoefficientSource.Unknown)
             throw new ArgumentException("An unknown coefficient cannot be saved as an observation.",nameof(source));
@@ -31,7 +32,8 @@ IDataPriorityProvider dataPriorityProvider)
             CoefficientPercent = coefficientPercent,
             Source = source,
             IsCleared = false,
-            ObservedAtUtc = observedAtUtc ?? DateTime.UtcNow
+            ObservedAtUtc = observedAtUtc ?? DateTime.UtcNow,
+            CaptureOrder = captureOrder
         };
 
         context.CoefficientObservations.Add(observation);
@@ -103,6 +105,7 @@ IDataPriorityProvider dataPriorityProvider)
                     ))
                 .OrderByDescending(observation =>
                     observation.ObservedAtUtc)
+                .ThenByDescending(observation => observation.CaptureOrder)
                 .ToListAsync(cancellationToken);
 
         return observations
@@ -130,6 +133,7 @@ IDataPriorityProvider dataPriorityProvider)
         CoefficientObservation[] ordered =
             observations
                 .OrderByDescending(c => c.ObservedAtUtc)
+                .ThenByDescending(c => c.CaptureOrder)
                 .ToArray();
 
         CoefficientObservation? latestManual =
@@ -192,6 +196,7 @@ IDataPriorityProvider dataPriorityProvider)
                     c.DofusDbId == dofusDbId &&
                     c.ServerName == serverName)
                 .OrderByDescending(c => c.ObservedAtUtc)
+                .ThenByDescending(c => c.CaptureOrder)
                 .ToListAsync(cancellationToken);
 
         var choices=await DataSourceResolution.ReadAsync(context,dataPriorityProvider,serverName,MarketObjectType.Equipment,DataValueKind.CrushingCoefficient,cancellationToken);
@@ -209,6 +214,7 @@ IDataPriorityProvider dataPriorityProvider)
                 .Where(c =>
                     c.ServerName == serverName)
                 .OrderByDescending(c => c.ObservedAtUtc)
+                .ThenByDescending(c => c.CaptureOrder)
                 .ToListAsync(cancellationToken);
 
         var choices=await DataSourceResolution.ReadAsync(context,dataPriorityProvider,serverName,MarketObjectType.Equipment,DataValueKind.CrushingCoefficient,cancellationToken);

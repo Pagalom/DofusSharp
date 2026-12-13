@@ -104,13 +104,19 @@ internal sealed class DofusCaptureProbe : IDisposable
 
     private void HandleFrame(FlowDirection direction, byte[] frame)
     {
-        AnkamaAny? any = AnkamaFrameDecoder.FindAny(frame);
+        AnkamaAny? any = AnkamaFrameDecoder.FindAny(frame,
+            _map.IngressAdapter.Enabled ? _map.IngressAdapter.AllowedBodylessKeys : null);
         if (any is null)
             return;
 
-        string key = any.Key;
-        // The shared map normalizes wire field tags for every semantic probe.
-        byte[] body = _map.NormalizeBody(key, any.Body);
+        if (!_map.IngressAdapter.TryNormalize(any.Key, any.Body, out string key, out byte[] referenceBody))
+        {
+            if (_showAllMessages)
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {any.Key} non cartographié ({any.Body.Length} octets).");
+            return;
+        }
+        // First restore the known live schema, then the semantic probe layout.
+        byte[] body = _map.NormalizeBody(key, referenceBody);
         string arrow = direction == FlowDirection.ServerToClient ? "S→C" : "C→S";
 
         if (_showAllMessages)

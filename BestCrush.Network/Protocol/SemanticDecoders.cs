@@ -27,6 +27,8 @@ public sealed record ProtocolMap(
     string? CurrentCrushResult = null,
     string? CurrentItemDetail = null)
 {
+    public ProtocolIngressAdapter IngressAdapter { get; init; } = ProtocolIngressAdapter.Empty;
+
     public ProtocolWireNormalizer WireNormalizer { get; init; } =
         ProtocolWireNormalizer.Empty;
 
@@ -206,6 +208,7 @@ public sealed record ProtocolMap(
         };
         return map with
         {
+            IngressAdapter = ProtocolIngressAdapter.Read(root),
             WireNormalizer = ProtocolWireNormalizer.Read(
                 root,
                 map.ResolveKey)

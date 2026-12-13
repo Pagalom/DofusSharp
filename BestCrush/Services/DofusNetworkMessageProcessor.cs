@@ -137,9 +137,10 @@ internal sealed class DofusNetworkMessageProcessor(
             CorrelationFor(message.ConnectionId, message.ObservedAtUtc);
         RecentItemDetailsCache itemDetails = correlation.ItemDetails;
 
-        await debugWriter.WriteWireDebugAsync(
-            message,
-            cancellationToken);
+        if (!message.RawDebugWritten)
+            await debugWriter.WriteWireDebugAsync(
+                message,
+                cancellationToken);
 
         if (map is null ||
             !currentServerState.IsCaptureLeaseActive(lease))
@@ -154,7 +155,7 @@ internal sealed class DofusNetworkMessageProcessor(
             {
                 "irl" when InventoryBankSnapshotDecoder.Decode("irl", message.Body) is
                     { Status: StockSnapshotCandidateStatus.CompleteCandidate } stock => stock.Rows.Select(LiveStockProtocol.FromCandidate),
-                "iqx" when LiveStockProtocol.Decode("iqx", message.Body) is { } change => change.Items,
+                "iqx" or "iqy" when LiveStockProtocol.Decode(message.Key, message.Body) is { } change => change.Items,
                 _ => []
             };
             foreach (var item in stockItems)
@@ -240,7 +241,28 @@ internal sealed class DofusNetworkMessageProcessor(
             {
                 if(message.Key==map.CurrentItemDetail)
                 {
-                    var current=LiveForgemagingProtocol.Item(LiveForgemagingProtocol.Child(
+                    ForgemagingWireItem? current;
+                    var descriptions = ProtoWire.ReadFields(message.Body)?.Where(field => field.Number == 3).ToArray();
+                    if (descriptions is { Length: > 1 })
+                    {
+                        // The current workshop may describe several objects in one
+                        // message. Cache each exact UID before a later multi-crush;
+                        // the existing first-object focus behavior stays unchanged.
+                        if (message.Body.Length > 256 * 1024 || descriptions.Length > 4096 ||
+                            descriptions.Any(field => field.WireType != ProtoWireType.LengthDelimited || field.Bytes is null))
+                            return;
+                        var batch = descriptions.Select(field => LiveForgemagingProtocol.Item(
+                            LiveForgemagingProtocol.Child(LiveForgemagingProtocol.Fields(field.Bytes!), 1))).ToArray();
+                        if (batch.Any(value => value is null) || batch.Select(value => value!.Uid).Distinct().Count() != batch.Length)
+                            return;
+                        foreach (var additional in batch.Skip(1))
+                            itemDetails.Remember(new(additional!.Uid, (ulong)additional.ItemId, additional.Quantity,
+                                additional.Effects.Where(effect => effect.Value.HasValue)
+                                    .Select(effect => new ItemStatObservation(effect.Code, effect.Value!.Value)).ToArray())
+                            { ObservedAtUtc = message.ObservedAtUtc, StatsComplete = false, EffectWire = additional.EffectWire });
+                        current = batch[0];
+                    }
+                    else current=LiveForgemagingProtocol.Item(LiveForgemagingProtocol.Child(
                         LiveForgemagingProtocol.Child(LiveForgemagingProtocol.Fields(message.Body),3),1));
                     item=item with{StatsComplete=false,EffectWire=current is not null && current.Uid==item.ItemUid &&
                         (ulong)current.ItemId==item.ItemId?current.EffectWire:null};

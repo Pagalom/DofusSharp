@@ -113,6 +113,13 @@ internal sealed partial class NetworkObservationWriter(
             return;
         }
 
+        // Keep only verified, complete x1 equipment offer snapshots. This
+        // bounded preview is independent from the persisted minimum prices.
+        if (requireEquipment && objectType == MarketObjectType.Equipment &&
+            verifiedWindow is not null && currentServerState.IsCaptureLeaseActive(lease))
+            scope.ServiceProvider.GetService<EquipmentMarketOfferBook>()?
+                .Observe(serverName, itemId, market.Offers, observedAtUtc);
+
         MarketPriceService marketPriceService =
             scope.ServiceProvider
                 .GetRequiredService<MarketPriceService>();
@@ -256,8 +263,10 @@ internal sealed partial class NetworkObservationWriter(
             scope ??= serviceScopeFactory.CreateScope();
             var knownRuneIds=(await scope.ServiceProvider.GetRequiredService<BestCrushDbContext>().Runes.AsNoTracking()
                 .Where(r=>candidateIds.Contains(r.DofusDbId)).Select(r=>r.DofusDbId).ToArrayAsync(cancellationToken)).ToHashSet();
+            int captureOrder = 0;
             foreach (CrushLineObservation line in crush.Lines)
             {
+                captureOrder++;
                 if (!currentServerState.IsCaptureLeaseActive(lease))
                     return;
 
@@ -317,7 +326,7 @@ internal sealed partial class NetworkObservationWriter(
                         serverName,
                         line.CoefficientPercent,
                         CoefficientSource.InGameAutomatic,
-                        cancellationToken, observedAtUtc: observedAtUtc);
+                        cancellationToken, observedAtUtc: observedAtUtc, captureOrder: captureOrder);
 
                 if (!currentServerState.IsCaptureLeaseActive(lease))
                     return;

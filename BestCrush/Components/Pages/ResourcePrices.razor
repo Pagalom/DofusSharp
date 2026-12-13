@@ -89,6 +89,7 @@
                                 }
                                 else { <strong>@row.Name</strong> }
                                 <OverlayFocusButton ItemId="row.DofusDbId" Name="@row.Name" ObjectType="MarketObjectType.Resource" ServerName="@ServerName" />
+                                <ItemEconomicGraphButton ServerName="@ServerName" ObjectType="MarketObjectType.Resource" ItemId="row.DofusDbId" Name="@row.Name" />
                                 <SourceChoiceButtons ServerName="@ServerName" ObjectType="MarketObjectType.Resource" Kind="DataValueKind.Price" ItemId="row.DofusDbId" />
                                 <StockQuantity ItemId="row.DofusDbId" ServerName="@ServerName" />
                             </td>

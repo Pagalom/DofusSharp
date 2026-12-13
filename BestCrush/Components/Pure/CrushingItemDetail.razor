@@ -5,34 +5,24 @@
 
 <section class="crush-sheet" aria-label="Estimation du brisage">
     <div class="crush-sheet-head">
+        @if (ShowOverview)
+        {
         <dl class="crush-sheet-costs">
             <div><dt>@CostLabel</dt><dd>@Money(AcquisitionCost)</dd></div>
             <div><dt>Prix de vente conseillé</dt><dd>@Money(_data?.Market.SuggestedSale)</dd></div>
         </dl>
-        <div class="crush-sheet-graphs" role="group" aria-label="Historiques de l’objet">
-            <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Historique du coefficient"
-                    aria-pressed="@(_showCoefficient ? "true" : "false")" @onclick="() => ToggleChartAsync(HistoryKind.Coefficient)"
-                    data-bs-toggle="tooltip" data-bs-title="Historique du coefficient" data-bs-custom-class="multiline-tooltip">
-                <i class="bi bi-percent" aria-hidden="true"></i>
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Historique du prix"
-                    aria-pressed="@(_showPrice ? "true" : "false")" @onclick="() => ToggleChartAsync(HistoryKind.Price)"
-                    data-bs-toggle="tooltip" data-bs-title="Historique du prix" data-bs-custom-class="multiline-tooltip">
-                <i class="bi bi-graph-up" aria-hidden="true"></i>
-            </button>
+        }
+        <div class="crush-sheet-graphs" role="group" aria-label="Graphique de l’objet">
+            <ItemEconomicGraphButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment"
+                                     ItemId="Equipment.DofusDbId" Name="@Equipment.Name" Crushing="true" Roll="_roll" />
         </div>
+        @if (ShowOverview)
+        {
         <dl class="crush-sheet-numbers">
             <div class="crush-sheet-coefficient"><dt>Coefficient</dt><dd><CoefficientValue ItemName="@Equipment.Name" Value="_data?.Market.Context.CoefficientPercent" ObservedAtUtc="_data?.Market.Context.ObservedAtUtc" Source="_data?.Market.Context.Source" /></dd></div>
         </dl>
+        }
     </div>
-    @if (_showCoefficient)
-    {
-        <CrushingTrend Points="_coefficientChart.Value" Loading="_coefficientChart.IsLoading" Failed="@(_coefficientChart.Error is not null)" Coefficient="true" />
-    }
-    @if (_showPrice)
-    {
-        <CrushingTrend Points="_priceChart.Value" Loading="_priceChart.IsLoading" Failed="@(_priceChart.Error is not null)" />
-    }
     @if (_load.Error is not null)
     {
         <p class="small text-warning" role="status">Les données de brisage sont indisponibles.</p>

@@ -15,6 +15,7 @@ public partial class CrushingItemDetail : IDisposable
     [Parameter] public OwnedForgemagingEquipment? Owned { get; set; }
     [Parameter] public MarketPriceObservation? Purchase { get; set; }
     [Parameter] public CraftCostResult? Craft { get; set; }
+    [Parameter] public bool ShowOverview { get; set; } = true;
     [Parameter] public EventCallback<CrushingResultSummary> SummaryChanged { get; set; }
 
     private sealed record DetailData(CrushingItemMarket Market, OwnedForgemagingEquipment[] Owned, CraftCostResult? Craft);
@@ -124,7 +125,13 @@ public partial class CrushingItemDetail : IDisposable
         var best = _estimate?.Best;
         double? cost = ObtainmentCost;
         var focusRow = best?.Focus is { } focus ? _estimate!.Lines.FirstOrDefault(row => row.Stat == focus) : null;
-        var summary = new CrushingResultSummary(best?.Value, best?.Value - cost, cost, best?.Focus, focusRow?.Rune?.IconId);
+        var summary = new CrushingResultSummary(best?.Value, best?.Value - cost, cost, best?.Focus, focusRow?.Rune?.IconId)
+        {
+            Overview = _data is { } current
+                ? new(_craft, _purchase, current.Market.SuggestedSale, current.Market.Context,
+                    IsOwned ? AcquisitionCost : null, IsOwned ? CostLabel : null)
+                : null
+        };
         if (_lastSummary == summary) return;
         _lastSummary = summary;
         await SummaryChanged.InvokeAsync(summary);

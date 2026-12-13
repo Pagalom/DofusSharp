@@ -99,7 +99,7 @@ public sealed class ForgemagingDataService(BestCrushDbContext context, MarketPri
             var history = await context.CoefficientObservations.AsNoTracking()
                 .Where(row => row.DofusDbId == id && row.ServerName == server && row.ObservedAtUtc >= from &&
                     !row.IsCleared && row.CoefficientPercent > 0)
-                .OrderBy(row => row.ObservedAtUtc).ThenBy(row => row.Id)
+                .OrderBy(row => row.ObservedAtUtc).ThenBy(row => row.CaptureOrder).ThenBy(row => row.Id)
                 .Select(row => new { row.ObservedAtUtc, row.CoefficientPercent }).ToArrayAsync(token);
             return history.Select(row => (row.ObservedAtUtc, row.CoefficientPercent)).ToArray();
         }

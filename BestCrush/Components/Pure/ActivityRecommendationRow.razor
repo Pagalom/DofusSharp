@@ -12,6 +12,7 @@
                     <TradeItemImage Name="@Row.Name" IconId="Row.IconId" ItemId="Row.ItemId" Stock="@(IsStock ? Stock : null)" />
                     <span><strong><CopyTextButton Value="@Row.Name" Tooltip="Copier le nom de l’objet">@Row.Name</CopyTextButton></strong><small>@if (Row.Level > 0) { <span>Niv. @Row.Level · </span> }@StrategyLabel · ×@Row.Quantity.ToString("N0")</small></span>
                 </span>
+                <ItemEconomicGraphButton ServerName="@ServerName" ObjectType="Row.ObjectType" ItemId="Row.ItemId" Name="@Row.Name" Crushing="@(Row.Module == "concassage")" />
                 @if (OfferUnavailable)
                 {
                     <span class="trade-status"><i class="bi bi-x-circle" aria-hidden="true"></i> Proposition retirée</span>
@@ -64,7 +65,7 @@
                         <i class="bi @(TradeHidden ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i>
                     </button>
                 }
-                <OverlayFocusButton ItemId="Row.ItemId" Name="@Row.Name" ObjectType="Row.ObjectType" />
+                <OverlayFocusButton ItemId="Row.ItemId" Name="@Row.Name" ObjectType="Row.ObjectType" /> <ItemEconomicGraphButton ServerName="@ServerName" ObjectType="Row.ObjectType" ItemId="Row.ItemId" Name="@Row.Name" Crushing="@(Row.Module == "concassage")" />
                 <i class="bi @(TradeOpen ? "bi-chevron-up" : "bi-chevron-down") trade-chevron" aria-hidden="true"></i>
                 <span class="visually-hidden">@(TradeOpen ? "Masquer le détail" : "Voir le détail")</span>
             </summary>
@@ -145,6 +146,7 @@ else
 }
 
 @code {
+    [Parameter] public string? ServerName { get; set; }
     [Parameter, EditorRequired] public ActivityRecommendation Row { get; set; } = default!;
     [Parameter] public LiveStockSource? Stock { get; set; }
     [Parameter] public long? ListedUnits { get; set; }

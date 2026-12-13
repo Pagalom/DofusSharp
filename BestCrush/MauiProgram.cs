@@ -85,6 +85,9 @@ public static class MauiProgram
             builder.Services.AddSingleton<BestCrush.Services.OverlayWorkspaceService>();
             builder.Services.AddSingleton<BestCrush.Services.OverlayWindowsService>();
             builder.Services.AddSingleton<BestCrush.Services.CrushSessionService>();
+            builder.Services.AddSingleton<ItemEconomicGraphState>();
+            builder.Services.AddSingleton<ItemEconomicGraphService>();
+            builder.Services.AddSingleton<EquipmentMarketOfferBook>();
             builder.Services.AddSingleton<MarketPriceReadCache>();
             builder.Services.AddSingleton<BestCrush.Services.MarketDataChangeNotifier>();
             builder.Services.AddSingleton<BestCrush.Services.DofusWindowService>();

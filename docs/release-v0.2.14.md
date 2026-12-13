@@ -1,0 +1,3 @@
+- Compatibilité avec Dofus 3.8.4.8. Les relevés en jeu, les stocks, les métiers, la FM et l’élevage utilisent le nouveau protocole.
+- Graphiques des prix d’achat, coûts de craft et coefficients, avec historique et projections de concassage.
+- Concassage groupé : chaque objet conserve son coefficient et ses runes. Les résultats affichent les prix et le focus dans une seule ligne.

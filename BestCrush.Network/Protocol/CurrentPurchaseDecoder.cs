@@ -3,6 +3,36 @@ namespace BestCrush.Network.Protocol;
 /// <summary>Current HDV purchase messages, verified against a single-item equipment purchase.</summary>
 public static class CurrentPurchaseDecoder
 {
+    // The new client exposes a success result without an interpreted offer UID.
+    // Keep this contract separate from legacy UID-bearing receipt messages.
+    public const string ConfirmationKey = "purchase_confirmation";
+
+    public static bool? DecodeConfirmation(byte[] body)
+    {
+        if (body.Length > 128) return null;
+        try
+        {
+            var fields = ProtoWire.ReadFields(body);
+            if (fields is null || fields.Any(field =>
+                    field.Number is < 1 or > 3 || field.WireType != ProtoWireType.Varint) ||
+                fields.GroupBy(field => field.Number).Any(group => group.Count() != 1))
+                return null;
+            var success = fields.SingleOrDefault(field => field.Number == 1);
+            // Protobuf omits a false boolean. The other two integers are opaque:
+            // neither is used as an offer UID, item ID or purchased quantity.
+            return success is null ? false : success.Varint switch
+            {
+                0 => false,
+                1 => true,
+                _ => null
+            };
+        }
+        catch (Exception error) when (error is OverflowException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
     public static PurchaseRequestObservation? DecodeRequest(byte[] body)
     {
         var fields = ProtoWire.ReadFields(body);

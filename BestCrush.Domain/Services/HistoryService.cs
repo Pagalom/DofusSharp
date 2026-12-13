@@ -64,6 +64,7 @@ public sealed class ItemHistoryRow
     public required DateTime ObservedAtUtc { get; init; }
     public required int SourceSortOrder { get; init; }
     public required int DataKindSortOrder { get; init; }
+    public int CaptureOrder { get; init; }
 }
 
 public sealed record CrushHistoryRuneLotWriteModel(

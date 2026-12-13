@@ -1,4 +1,4 @@
-<details class="service-result" open="@_expanded">
+<details class="service-result @(SingleLineSummary ? "service-result-single-line" : null)" open="@_expanded">
     <summary @onclick="Toggle" @onclick:preventDefault>
         <span class="service-result-summary">@Summary</span>
         @if (Focus.HasDelegate)
@@ -24,6 +24,7 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback Focus { get; set; }
     [Parameter] public string? FocusItemName { get; set; }
+    [Parameter] public bool SingleLineSummary { get; set; }
     [Parameter] public bool InitiallyExpanded { get; set; }
     [Parameter] public EventCallback<bool> ExpandedChanged { get; set; }
     private bool _expanded, _initialized, _previousInitial;

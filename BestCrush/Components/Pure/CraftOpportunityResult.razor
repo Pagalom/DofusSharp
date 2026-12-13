@@ -17,6 +17,7 @@
         <span class="craft-stat"><small>À débourser</small><CopyAmount Value="Opportunity.Plan.CashRequired" Tooltip="Coût des lots à acheter pour compléter la recette" /></span>
         <span class="craft-stat"><small>Revente estimée</small><CopyAmount Value="Opportunity.Revenue" Tooltip="Prix de revente estimé des objets fabriqués, avant taxes" /></span>
         <span class="craft-stat"><small>Gain estimé</small><CopyAmount Value="Opportunity.Benefit" Color="@GainColor" Plus="true" Tooltip="@GainCalculation" /></span>
+        <ItemEconomicGraphButton ServerName="@(ServerName ?? Opportunity.Server)" ObjectType="Opportunity.Plan.MarketType" ItemId="Item.DofusDbId" Name="@Item.Name" Recipe="_graphRecipe" />
         <span class="craft-status">
             @if (!Opportunity.IsComplete)
             { <span class="craft-warning" tabindex="0" data-bs-toggle="tooltip" data-bs-title="@MissingTooltip" data-bs-custom-class="multiline-tooltip" aria-label="Données à compléter"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i></span> }
@@ -89,6 +90,7 @@
     private LiveStockSource? _previousStock;
     private RecipeProfession? _previousProfession;
     private bool _initialized, _previousInitial, _stale, _shouldRender = true;
+    private IReadOnlyList<CraftRecipeIngredient>? _graphRecipe;
     private IItem Item => Opportunity.Plan.Product;
     private string TypeName => Item switch
     {
@@ -127,6 +129,15 @@
     {
         bool stale = Opportunity.Evidence.IsStale(DateTime.UtcNow);
         bool changed = !ReferenceEquals(_previous, Opportunity);
+        if (!_initialized || changed)
+        {
+            var plan = Opportunity.Plan;
+            _graphRecipe = plan.Quantity > 0 && plan.Ingredients.Count > 0 &&
+                plan.Ingredients.All(ingredient => ingredient.Required > 0 && ingredient.Required % plan.Quantity == 0)
+                ? plan.Ingredients.Select(ingredient => new CraftRecipeIngredient(ingredient.ItemId, ingredient.Name,
+                    ingredient.ObjectType, ingredient.Required / plan.Quantity, ingredient.IconId)).ToArray()
+                : null;
+        }
         _shouldRender = !_initialized || changed || !ReferenceEquals(_previousStock, Stock) ||
             _previousProfession != Profession || _previousInitial != InitiallyExpanded || _stale != stale;
         _previous = Opportunity; _previousStock = Stock; _previousProfession = Profession;

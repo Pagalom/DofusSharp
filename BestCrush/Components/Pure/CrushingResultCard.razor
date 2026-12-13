@@ -1,42 +1,70 @@
 @using BestCrush.Components.Pages
 @using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
 @using BestCrush.Services
 @using Microsoft.Extensions.DependencyInjection
 @inject IServiceProvider OverlayServices
 
-<ServiceResult InitiallyExpanded="InitiallyExpanded" ExpandedChanged="SetExpanded" Focus="EffectiveFocus" FocusItemName="@Equipment.Name">
+<ServiceResult SingleLineSummary="true" InitiallyExpanded="InitiallyExpanded" ExpandedChanged="SetExpanded" Focus="EffectiveFocus" FocusItemName="@Equipment.Name">
     <Summary>
         @Identity
-        @if (_expanded || RankedSummary.HasValue)
-        {
-            var values = _expanded ? _detailSummary : RankedSummary;
-            <span class="result-stat"><small>Rentabilité</small><strong>@Percent(values?.RoiPercent)</strong></span>
-            <span class="result-stat"><small>Valeur des runes</small><strong>@Money(values?.RuneValue)</strong></span>
-            <span class="result-stat">
-                <small>@GainLabel</small>
-                <strong style="color:@CrushingGainColor.For(values?.Gain ?? double.NaN, values?.Cost)">@Money(values?.Gain)</strong>
-            </span>
-            @if (values is { RuneFocus: { } focus } && _expanded)
+        @{
+            var overview = Overview;
+            var values = _expanded ? _detailSummary ?? RankedSummary : RankedSummary;
+        }
+        <span class="crush-header-stats">
+            @if (overview.CraftCost is not null)
             {
-                var hint = $"Focus {ForgemagingWorkspace.StatName(focus)}";
-                <span class="crush-summary-focus" tabindex="0" role="img" aria-label="@hint"
-                      data-bs-toggle="tooltip" data-bs-title="@hint" data-bs-custom-class="multiline-tooltip">
-                    <i class="bi bi-bullseye" aria-hidden="true"></i>
-                    @if (values.Value.FocusRuneIconId is > 0 and var icon)
-                    {
-                        <img src="@($"img/runes/{icon}.png")" alt="" width="22" height="22" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
-                    }
+                <span class="result-stat"><small>Prix de craft</small><strong>@Money(overview.CraftCost)</strong></span>
+            }
+            @if (overview.PurchaseCost is not null)
+            {
+                <span class="result-stat"><small>Prix d’achat</small><strong>@Money(overview.PurchaseCost)</strong></span>
+            }
+            @if (overview.AcquisitionCost is not null &&
+                (overview.AcquisitionLabel == "Prix d’obtention" ||
+                 overview.AcquisitionCost != (overview.AcquisitionLabel == "Prix de craft" ? overview.CraftCost : overview.PurchaseCost)))
+            {
+                <span class="result-stat"><small>Prix d’obtention</small><strong>@Money(overview.AcquisitionCost)</strong></span>
+            }
+            @if (overview.SuggestedSale is not null)
+            {
+                <span class="result-stat"><small>Prix de vente conseillé</small><strong>@Money(overview.SuggestedSale)</strong></span>
+            }
+            <span class="result-stat"><small>Coefficient</small><strong><CoefficientValue FloatingTooltip="true" ItemName="@Equipment.Name"
+                Value="overview.Coefficient.CoefficientPercent" ObservedAtUtc="overview.Coefficient.ObservedAtUtc" Source="overview.Coefficient.Source" /></strong></span>
+            @if (_expanded || RankedSummary.HasValue)
+            {
+                <span class="result-stat"><small>Rentabilité</small><strong>@Percent(values?.RoiPercent)</strong></span>
+                <span class="result-stat"><small>Valeur des runes</small><strong>@Money(values?.RuneValue)</strong></span>
+                <span class="result-stat">
+                    <small>@GainLabel</small>
+                    <strong style="color:@CrushingGainColor.For(values?.Gain ?? double.NaN, values?.Cost)">@Money(values?.Gain)</strong>
+                </span>
+                <span class="crush-summary-focus-slot">
+                @if (values is { RuneFocus: { } focus })
+                {
+                    var hint = $"Focus {ForgemagingWorkspace.StatName(focus)}";
+                    <span class="crush-summary-focus" tabindex="0" role="img" aria-label="@hint"
+                          data-bs-toggle="tooltip" data-bs-title="@hint" data-bs-custom-class="multiline-tooltip">
+                        <i class="bi bi-bullseye" aria-hidden="true"></i>
+                        @if (values.Value.FocusRuneIconId is > 0 and var icon)
+                        {
+                            <img src="@($"img/runes/{icon}.png")" alt="" width="22" height="22" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
+                        }
+                    </span>
+                }
                 </span>
             }
-        }
-        else
-        {
-            @CollapsedStatus
-        }
+            else
+            {
+                @CollapsedStatus
+            }
+        </span>
     </Summary>
     <ChildContent>
         <CrushingItemDetail Equipment="Equipment" ServerName="@ServerName" Owned="Owned" Purchase="Purchase"
-                            Craft="Craft" SummaryChanged="UpdateSummary" />
+                            Craft="Craft" ShowOverview="false" SummaryChanged="UpdateSummary" />
         @ChildContent
     </ChildContent>
 </ServiceResult>
@@ -50,10 +78,17 @@
     [Parameter] public CrushingResultSummary? RankedSummary { get; set; }
     [Parameter] public OwnedForgemagingEquipment? Owned { get; set; }
     [Parameter] public MarketPriceObservation? Purchase { get; set; }
+    [Parameter] public CoefficientObservation? Coefficient { get; set; }
     [Parameter] public CraftCostResult? Craft { get; set; }
     [Parameter] public bool InitiallyExpanded { get; set; }
     [Parameter] public EventCallback Focus { get; set; }
     [Parameter] public string GainLabel { get; set; } = "Gain estimé";
+
+    private CrushingResultOverview Overview => _detailSummary?.Overview ?? new(
+        Equipment.Recipe.Count + Equipment.EquipmentRecipe.Count > 0 ? Craft?.TotalCost : null,
+        Purchase is { IsCleared: false, Price: > 0 } ? Purchase.Price : null,
+        Purchase is { IsCleared: false, Price: > 0 } ? MarketPriceService.ResaleLotPrice(Purchase.Price) : null,
+        new(Coefficient?.CoefficientPercent, Coefficient?.ObservedAtUtc) { Source = Coefficient?.Source });
 
     private EventCallback EffectiveFocus => EventCallback.Factory.Create(this, () =>
         OverlayServices.GetService<OverlayWorkspaceService>() is not { } overlays ? Task.CompletedTask : Owned is { } owned

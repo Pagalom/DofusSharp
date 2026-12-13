@@ -359,7 +359,7 @@ public sealed class DofusNetworkCaptureService : IDisposable
 
             _networkDebugWriter
                 .SetProtocolMap(
-                    _map);
+                    _map, _map.IngressAdapter.Enabled ? _map.IngressAdapter.ClientBuild : null);
 
             CaptureDeviceList captureDevices;
 
@@ -552,7 +552,7 @@ public sealed class DofusNetworkCaptureService : IDisposable
 
         _networkDebugWriter
             .SetProtocolMap(
-                _map);
+                _map, _map.IngressAdapter.Enabled ? _map.IngressAdapter.ClientBuild : null);
 
         _worker =
             Task.Run(
@@ -600,7 +600,8 @@ public sealed class DofusNetworkCaptureService : IDisposable
         NetworkCaptureLease? recordedLease = null,
         long? recordedCaptureEpoch = null,
         long connectionId = 1,
-        DofusClientWindowKey? candidateWindow = null)
+        DofusClientWindowKey? candidateWindow = null,
+        bool rawProtocolInput = false)
     {
         if (_map is null ||
             _worker is null)
@@ -634,7 +635,8 @@ public sealed class DofusNetworkCaptureService : IDisposable
                     completion,
                     connectionId,
                     candidateWindow,
-                    SyntheticWindowForReplay: candidateWindow is not null)))
+                    SyntheticWindowForReplay: candidateWindow is not null)
+                { IsCanonicalProtocol = !rawProtocolInput }))
         {
             throw new InvalidOperationException(
                 "Le canal réseau n'accepte plus de messages.");
@@ -823,7 +825,8 @@ public sealed class DofusNetworkCaptureService : IDisposable
                             {
                                 AnkamaAny? any =
                                     AnkamaFrameDecoder.FindAny(
-                                        frame);
+                                        frame, _map?.IngressAdapter.Enabled == true
+                                            ? _map.IngressAdapter.AllowedBodylessKeys : null);
 
                                 if (any is null)
                                 {
@@ -1022,6 +1025,8 @@ public sealed class DofusNetworkCaptureService : IDisposable
     private async Task ProcessMessagesAsync(
         CancellationToken cancellationToken)
     {
+        DateTime retryRawDebugAtUtc = DateTime.MinValue;
+        long rawDebugEpoch = -1;
         try
         {
             await foreach (
@@ -1039,14 +1044,45 @@ public sealed class DofusNetworkCaptureService : IDisposable
                         // Queued packet metadata must be revalidated:
                         // a closed window or recycled TCP token cannot
                         // silently become another client's identity.
-                        DofusWireMessage routed = message;
+                        // Retain original wire bytes even when no server has yet been
+                        // attributed. Debug artifacts remain explicitly opt-in.
+                        if (rawDebugEpoch != message.CaptureEpoch)
+                        {
+                            rawDebugEpoch = message.CaptureEpoch;
+                            retryRawDebugAtUtc = DateTime.MinValue;
+                        }
+                        if (!message.RawDebugWritten && DateTime.UtcNow >= retryRawDebugAtUtc)
+                        {
+                            try { await _networkDebugWriter.WriteWireDebugAsync(message, cancellationToken); }
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                            {
+                                // Optional artifacts cannot interrupt server discovery or
+                                // economic routing. Retry later without flooding the log.
+                                retryRawDebugAtUtc = DateTime.UtcNow.AddSeconds(30);
+                                logger.LogWarning("Écriture du diagnostic réseau indisponible : {Reason}. Nouvel essai dans 30 secondes.", error.GetType().Name);
+                            }
+                        }
+                        DofusWireMessage routed = message with { RawDebugWritten = true };
+                        if (!routed.IsCanonicalProtocol && _map?.IngressAdapter.Enabled == true)
+                        {
+                            if (!_map.IngressAdapter.TryNormalize(message.Key, message.Body, out var canonicalKey, out var canonicalBody))
+                            {
+                                // An unmapped 3.8 key may collide with a different old
+                                // message. It must never enter a legacy decoder.
+                                message.Completion?.TrySetResult(true);
+                                continue;
+                            }
+                            routed = routed with { Key = canonicalKey, Body = canonicalBody,
+                                RawKey = message.RawKey ?? message.Key, RawBody = message.RawBody ?? message.Body,
+                                IsCanonicalProtocol = true };
+                        }
                         if (!message.SyntheticWindowForReplay &&
                             message.CandidateWindow is { } client &&
                             (_clientBindings is null ||
                              !_clientBindings.IsCurrentConnection(
                                  message.CaptureEpoch, message.ConnectionId, client)))
                         {
-                            routed = message with { CandidateWindow = null };
+                            routed = routed with { CandidateWindow = null };
                         }
 
                         // Independent from the global server lease. Only a

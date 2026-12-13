@@ -8,7 +8,7 @@ internal static class ForgemagingWireDiagnostics
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "BestCrush", "DebugCaptures", "Forgemaging");
     internal static string SwitchPath => Path.Combine(Folder, "enabled");
-    internal static bool IsWorkshopMessage(string key) => key is "jys" or "jxu" or "kco" or "kch" or "kbr" or "jyz" or "irx" or "iqy" or "iqm";
+    internal static bool IsWorkshopMessage(string key) => key is "smithmagic_ready" or "jys" or "jxu" or "kco" or "kch" or "kbr" or "jyz" or "irx" or "iqy" or "iqm";
 
     internal static async Task WriteIfEnabledAsync(DofusWireMessage message, CancellationToken token)
     {

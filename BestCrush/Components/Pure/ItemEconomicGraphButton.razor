@@ -1,0 +1,27 @@
+@using BestCrush.Domain.Models
+@using BestCrush.Services
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+
+<button type="button" class="btn btn-sm btn-outline-secondary item-economic-graph-button"
+        disabled="@(ItemId <= 0 || string.IsNullOrWhiteSpace(ServerName))"
+        aria-label="@($"Graphique de {Name}")" data-bs-toggle="tooltip" data-bs-title="Graphique"
+        data-bs-custom-class="multiline-tooltip" @onclick="Open" @onclick:stopPropagation="true" @onclick:preventDefault="true">
+    <i class="bi bi-graph-up" aria-hidden="true"></i>
+</button>
+
+@code {
+    [Parameter] public string? ServerName { get; set; }
+    [Parameter] public MarketObjectType ObjectType { get; set; }
+    [Parameter] public long ItemId { get; set; }
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public bool Crushing { get; set; }
+    [Parameter] public IReadOnlyList<ForgemagingLine>? Roll { get; set; }
+    [Parameter] public IReadOnlyList<CraftRecipeIngredient>? Recipe { get; set; }
+
+    private void Open()
+    {
+        if (string.IsNullOrWhiteSpace(ServerName) || ItemId <= 0) return;
+        Services.GetService<ItemEconomicGraphState>()?.Open(new(ServerName, ObjectType, ItemId, Name, Crushing) { Roll = Roll, Recipe = Recipe });
+    }
+}

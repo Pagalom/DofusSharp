@@ -19,4 +19,8 @@ public class CoefficientObservation
     public bool IsCleared { get; init; }
 
     public required DateTime ObservedAtUtc { get; init; }
+
+    // Several exemplars of the same equipment can share one capture timestamp.
+    // Preserve wire row order without changing their actual observation date.
+    public int CaptureOrder { get; init; }
 }

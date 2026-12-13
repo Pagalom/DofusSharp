@@ -307,6 +307,12 @@ public class MarketPriceService(BestCrushDbContext context,
         }
     }
 
+    /// <summary>Resolves already loaded, single-server rows using the same source and reliability rules as normal reads.</summary>
+    public IReadOnlyDictionary<(long DofusDbId, int Quantity), MarketPriceObservation> ResolveLoadedObservations(
+        MarketObjectType objectType, IReadOnlyList<MarketPriceObservation> observations,
+        IReadOnlyDictionary<(long Item, int Quantity), MarketPriceSource> choices, bool excludeUnavailableLots = true) =>
+        ResolveCurrentObservations(observations.Where(row => row.ObjectType == objectType).ToArray(), choices, excludeUnavailableLots)
+            .ToDictionary(row => (row.DofusDbId, row.Quantity));
     private IEnumerable<MarketPriceObservation> ResolveCurrentObservations(
         IReadOnlyList<MarketPriceObservation> observations,
         IReadOnlyDictionary<(long Item,int Quantity),MarketPriceSource> choices,bool excludeUnavailableLots = false)

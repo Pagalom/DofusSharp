@@ -12,3 +12,8 @@
 .service-result-detail { padding:1rem; border-top:1px solid #d6cbb6; }
 
 .service-result-focus { flex:0 0 auto; padding:.3rem .45rem; line-height:1; }
+
+.service-result-single-line > summary { overflow-x:auto; }
+.service-result-single-line .service-result-summary { flex:1 0 auto; min-width:max-content; flex-wrap:nowrap; }
+.service-result-single-line .service-result-summary ::deep .result-identity { flex:1 0 230px; white-space:nowrap; }
+.service-result-single-line .service-result-chevron { flex:0 0 auto; }

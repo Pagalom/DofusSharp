@@ -1,4 +1,4 @@
-BestCrush 0.2.13
+BestCrush 0.2.14
 ===============
 
 Installation sur un PC Windows x64 (Intel ou AMD)

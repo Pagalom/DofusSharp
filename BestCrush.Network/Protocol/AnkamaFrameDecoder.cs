@@ -6,9 +6,10 @@ public static class AnkamaFrameDecoder
 {
     private const string Prefix = "type.ankama.com/";
 
-    public static AnkamaAny? FindAny(byte[] frame) => FindAnyRecursive(frame, 0);
+    public static AnkamaAny? FindAny(byte[] frame, IReadOnlySet<string>? allowedBodylessKeys = null) =>
+        FindAnyRecursive(frame, 0, allowedBodylessKeys);
 
-    private static AnkamaAny? FindAnyRecursive(byte[] data, int depth)
+    private static AnkamaAny? FindAnyRecursive(byte[] data, int depth, IReadOnlySet<string>? allowedBodylessKeys)
     {
         if (depth > 5)
             return null;
@@ -35,8 +36,9 @@ public static class AnkamaFrameDecoder
             // Observed on 3.7.12.12: a bank with no items and no kamas
             // serializes Any with only its irp type_url. Preserve this exact
             // default-value form; an absent/invalid arbitrary body is not stock.
-            if (typeUrl == Prefix + "irp" && fields.Count == 1)
-                return new AnkamaAny(typeUrl, "irp", []);
+            string wireKey = typeUrl[Prefix.Length..];
+            if (fields.Count == 1 && (allowedBodylessKeys is null ? wireKey == "irp" : allowedBodylessKeys.Contains(wireKey)))
+                return new AnkamaAny(typeUrl, wireKey, []);
 
             if (body?.Bytes is not null)
             {
@@ -50,7 +52,7 @@ public static class AnkamaFrameDecoder
             if (field.WireType != ProtoWireType.LengthDelimited || field.Bytes is null)
                 continue;
 
-            AnkamaAny? nested = FindAnyRecursive(field.Bytes, depth + 1);
+            AnkamaAny? nested = FindAnyRecursive(field.Bytes, depth + 1, allowedBodylessKeys);
             if (nested is not null)
                 return nested;
         }

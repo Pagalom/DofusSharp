@@ -12,7 +12,7 @@ using static Tests.BestCrush.Network.NetworkPayload;
 
 namespace Tests.BestCrush.Network;
 
-public sealed class DofusNetworkRoutingTest
+public sealed partial class DofusNetworkRoutingTest
 {
     private static byte[] CurrentMarketRefresh(ulong item, params ulong[] prices) =>
         Message(Bytes(1, Packed(prices)), Unsigned(2, item), Unsigned(3, 46), Unsigned(4, 5824));
@@ -2853,7 +2853,8 @@ public sealed class DofusNetworkRoutingTest
             IReadOnlyList<
                 CoefficientObservation>>
             ReadCoefficientsAsync(
-                long dofusDbId)
+                long dofusDbId,
+                string serverName = Server)
         {
             using BestCrushDbContext context =
                 database.CreateContext();
@@ -2865,7 +2866,7 @@ public sealed class DofusNetworkRoutingTest
                     coefficient.DofusDbId ==
                         dofusDbId &&
                     coefficient.ServerName ==
-                        Server &&
+                        serverName &&
                     !coefficient.IsCleared)
                 .OrderBy(coefficient =>
                     coefficient.ObservedAtUtc)
@@ -2887,6 +2888,21 @@ public sealed class DofusNetworkRoutingTest
                 .GetLatestObservationAsync(
                     dofusDbId,
                     Server);
+        }
+
+        public async Task<CoefficientObservation> ReadEffectiveCoefficientFromServerListAsync(long dofusDbId)
+        {
+            using IServiceScope scope = provider.CreateScope();
+            var service = scope.ServiceProvider.GetRequiredService<CoefficientService>();
+            return (await service.GetLatestObservationsForServerAsync(Server))[dofusDbId];
+        }
+
+        public async Task<CoefficientObservation> ReadGameCoefficientFromSourceListAsync(long dofusDbId)
+        {
+            using IServiceScope scope = provider.CreateScope();
+            var service = scope.ServiceProvider.GetRequiredService<CoefficientService>();
+            return (await service.GetLatestLocalSourceObservationsForServerAsync(Server))
+                [(dofusDbId, CoefficientSource.InGameAutomatic)];
         }
 
         public ValueTask DisposeAsync()
