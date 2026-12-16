@@ -78,6 +78,7 @@ public sealed record ProfitabilityOverlaySnapshot(IItem Item, string Server, str
     public Guid FocusId { get; init; }
     public bool WasCrushed { get; init; }
     public IReadOnlyList<OverlayPriceLine> PurchaseDetails { get; init; } = [];
+    internal IReadOnlyList<double> PurchaseOffers { get; init; } = [];
     public bool HasExo { get; init; }
     public Characteristic? DefaultFocus => HasExo ? null : BestFocus?.FocusedCharacteristic;
     public IEnumerable<OverlayRoute> AvailableRoutes => Enum.GetValues<OverlayRoute>()
@@ -106,6 +107,15 @@ public sealed record ProfitabilityOverlaySnapshot(IItem Item, string Server, str
     public double? Roi(OverlayRoute route, Characteristic? focus) =>
         Gain(route, focus) is { } gain && Cost(route) + FmCost is > 0 and var cost
             ? 100 * gain / cost : null;
+    internal ProfitableCrushForecast? CrushForecast(OverlayRoute route, Characteristic? focus)
+    {
+        if (!IsCrushing(route) || !FmCostKnown || Scenario(focus) is not { } scenario || !FullyPriced(scenario))
+            return null;
+
+        var offers = route == OverlayRoute.PurchaseCrush ? PurchaseOffers : [];
+        return ItemEconomicGraphService.ForecastProfitableCrushes(Item.Level, scenario.Coefficient.CoefficientPercent,
+            scenario.AdjustedRuneValue, Cost(route), FmCost, offers);
+    }
     public static bool IsCrushing(OverlayRoute route) => route is OverlayRoute.PurchaseCrush or OverlayRoute.CraftCrush;
     public static string RouteName(OverlayRoute route) => route switch {
         OverlayRoute.PurchaseSale => "Achat → vente", OverlayRoute.PurchaseCrush => "Achat → concassage",

@@ -5,7 +5,7 @@ using static Tests.BestCrush.Network.NetworkPayload;
 
 namespace Tests.BestCrush.Network;
 
-// Synthetic 3.8.4.8 messages based on the verified client field tags. They use
+// Synthetic 3.8.4.9 messages based on the verified client field tags. They use
 // distinct UIDs, catalogue IDs, quantities and effects to detect crossed parents.
 // The production profile is loaded, rather than recreating its mapping in tests.
 public sealed class Dofus38StockCrushingProtocolTest
@@ -17,7 +17,7 @@ public sealed class Dofus38StockCrushingProtocolTest
     {
         var map = LoadMap();
         Assert.True(map.IngressAdapter.Enabled);
-        Assert.Equal("3.8.4.8", map.IngressAdapter.ClientBuild);
+        Assert.Equal("3.8.4.9", map.IngressAdapter.ClientBuild);
         Assert.True(map.IngressAdapter.TryNormalize(physicalKey, raw, out var key, out var body));
         Assert.Equal(expectedCanonical, key);
         return body;
@@ -31,7 +31,7 @@ public sealed class Dofus38StockCrushingProtocolTest
             Bytes(1, NewItem(702, 4202, 27, (119, 8), (125, 0))),
             Unsigned(3, 7654321));
 
-        var snapshot = InventoryBankSnapshotDecoder.Decode("irl", Live("iuf", "irl", raw));
+        var snapshot = InventoryBankSnapshotDecoder.Decode("irl", Live("crcp", "irl", raw));
 
         Assert.NotNull(snapshot);
         Assert.Equal("inventory", snapshot.Container);
@@ -44,7 +44,7 @@ public sealed class Dofus38StockCrushingProtocolTest
     [Fact]
     public void NonEmptyBankAndExplicitBodylessBankRemainDifferentCompleteSnapshots()
     {
-        var nonEmpty = InventoryBankSnapshotDecoder.Decode("irp", Live("ivv", "irp", Message(
+        var nonEmpty = InventoryBankSnapshotDecoder.Decode("irp", Live("cree", "irp", Message(
             Bytes(1, NewItem(801, 4301, 31, (118, -4))), Unsigned(3, 8000))));
         Assert.NotNull(nonEmpty);
         Assert.Equal("bank", nonEmpty.Container);
@@ -52,11 +52,11 @@ public sealed class Dofus38StockCrushingProtocolTest
         AssertStock(Assert.Single(nonEmpty.Rows), 801, 4301, 31, (118, -4));
 
         var map = LoadMap();
-        var typeOnly = Bytes(1, Encoding.UTF8.GetBytes("type.ankama.com/ivv"));
+        var typeOnly = Bytes(1, Encoding.UTF8.GetBytes("type.ankama.com/cree"));
         var frame = AnkamaFrameDecoder.FindAny(typeOnly, map.IngressAdapter.AllowedBodylessKeys);
         Assert.NotNull(frame);
-        Assert.Equal("ivv", frame.Key);
-        var empty = InventoryBankSnapshotDecoder.Decode("irp", Live("ivv", "irp", frame.Body));
+        Assert.Equal("cree", frame.Key);
+        var empty = InventoryBankSnapshotDecoder.Decode("irp", Live("cree", "irp", frame.Body));
         Assert.NotNull(empty);
         Assert.Equal(StockSnapshotCandidateStatus.EmptyCandidate, empty.Status);
         Assert.Empty(empty.Rows);
@@ -64,9 +64,9 @@ public sealed class Dofus38StockCrushingProtocolTest
     }
 
     [Theory]
-    [InlineData("iuu", "iqx", 1, "inventory")]
-    [InlineData("ius", "iqy", 2, "inventory")]
-    [InlineData("iwa", "iqz", 1, "bank")]
+    [InlineData("crdd", "iqx", 1, "inventory")]
+    [InlineData("crdb", "iqy", 2, "inventory")]
+    [InlineData("crej", "iqz", 1, "bank")]
     public void AddAndModifyOperationsReconstructTheCanonicalItemEnvelope(
         string physicalKey, string canonical, int wrapper, string container)
     {
@@ -89,11 +89,11 @@ public sealed class Dofus38StockCrushingProtocolTest
     {
         var at = new DateTime(2026, 12, 10, 20, 0, 0, DateTimeKind.Utc);
         var book = new LiveStockBook();
-        book.Observe("irl", Live("iuf", "irl", Message(
+        book.Observe("irl", Live("crcp", "irl", Message(
             Bytes(1, NewItem(1001, 4501, 12)), Bytes(1, NewItem(1002, 4502, 50)),
             Unsigned(3, 1))), at);
 
-        var changed = book.Observe("irx", Live("iuv", "irx",
+        var changed = book.Observe("irx", Live("crde", "irx",
             Bytes(2, Message(Unsigned(1, 7), Unsigned(2, 1001)))), at.AddSeconds(1));
         Assert.NotNull(changed);
         Assert.True(changed.Complete);
@@ -101,7 +101,7 @@ public sealed class Dofus38StockCrushingProtocolTest
         Assert.Equal(7UL, changed.Items.Single(item => item.Uid == 1001).Quantity);
         Assert.Equal(50UL, changed.Items.Single(item => item.Uid == 1002).Quantity);
 
-        var deleted = book.Observe("irx", Live("iuv", "irx",
+        var deleted = book.Observe("irx", Live("crde", "irx",
             Bytes(2, Unsigned(2, 1001))), at.AddSeconds(2));
         Assert.NotNull(deleted);
         Assert.False(deleted.Stale);
@@ -109,8 +109,8 @@ public sealed class Dofus38StockCrushingProtocolTest
     }
 
     [Theory]
-    [InlineData("iuh", "iqm", "inventory")]
-    [InlineData("ivd", "itf", "bank")]
+    [InlineData("crcr", "iqm", "inventory")]
+    [InlineData("crdm", "itf", "bank")]
     public void ExplicitRemovalKeepsItsContainerAndUid(string physicalKey, string canonical, string container)
     {
         var mutation = LiveStockProtocol.Decode(canonical, Live(physicalKey, canonical, Unsigned(1, 1101)));
@@ -128,7 +128,7 @@ public sealed class Dofus38StockCrushingProtocolTest
         var raw = Message(Bytes(1, NewItem(1201, 4601, 3)),
             Bytes(1, NewItem(1201, 4602, 9)), Unsigned(3, 1));
 
-        var snapshot = InventoryBankSnapshotDecoder.Decode("irl", Live("iuf", "irl", raw));
+        var snapshot = InventoryBankSnapshotDecoder.Decode("irl", Live("crcp", "irl", raw));
 
         Assert.NotNull(snapshot);
         Assert.Equal(StockSnapshotCandidateStatus.Incomplete, snapshot.Status);
@@ -140,7 +140,7 @@ public sealed class Dofus38StockCrushingProtocolTest
         var raw = Message(Bytes(1, NewItem(1301, 4701, 3)),
             Bytes(1, Message(Unsigned(1, 63), Bytes(2, [0xff]))), Unsigned(3, 1));
 
-        Assert.False(LoadMap().IngressAdapter.TryNormalize("iuf", raw, out _, out _));
+        Assert.False(LoadMap().IngressAdapter.TryNormalize("crcp", raw, out _, out _));
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class Dofus38StockCrushingProtocolTest
             Bytes(1, NewCrush(1401, 5.6586f, 5.6542f, (1501, 201), (1502, 17))),
             Bytes(1, NewCrush(1402, .8386f, .8334f, (1503, 3), (1504, 29))));
         var map = LoadMap();
-        var body = Live("kdv", "kag", raw);
+        var body = Live("csmd", "kag", raw);
 
         var result = SemanticDecoders.TryDecodeCrush(map.NormalizeBody("kag", body));
 
@@ -173,7 +173,7 @@ public sealed class Dofus38StockCrushingProtocolTest
     {
         var raw = Message(Float(1, 13.75f), Unsigned(2, 1),
             Bytes(4, NewItem(1601, 4801, 1, (118, 43), (156, -12))));
-        var liveBody = Live("kht", "kch", raw);
+        var liveBody = Live("csqa", "kch", raw);
 
         var workshop = LiveForgemagingProtocol.WorkshopItem(liveBody);
 

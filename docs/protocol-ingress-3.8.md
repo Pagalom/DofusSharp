@@ -1,6 +1,6 @@
 # Entrée réseau Dofus 3.8
 
-Le profil actif de `BestCrush.Network/protocol-map.json` cible **3.8.4.8**, build du 10 décembre 2026 à 17:42:25 UTC. Il repose sur les structures et consommateurs du client, puis sur des tests avec des trames synthétiques. Une ancienne capture seule ne constitue pas une preuve de compatibilité avec cette version.
+Le profil actif de `BestCrush.Network/protocol-map.json` cible **3.8.4.9**, build du 15 décembre 2026 à 07:46:07 UTC. Les 35 messages pris en charge ont changé d’identifiant physique depuis la 3.8.4.8. La comparaison des structures des messages et de leurs champs imbriqués a permis de conserver les projections existantes. Seul `cree` (banque) accepte un corps absent.
 
 ## Deux étapes distinctes
 
@@ -33,6 +33,6 @@ Les diagnostics conservent la clé et les octets physiques d'origine lorsque leu
 
 ## Références de l'analyse locale
 
-- `GameAssembly.dll` SHA-256 : `C7F1B6067F1099515618B36A66EECC77638D69E2E832FF0FCB884C0799AFDC4B`.
-- `global-metadata.dat` SHA-256 : `5539C3B419CDAA4BBAFCC4B06FDF80F08EA366CE41FFFC17D95C379D20D177FD`.
+- `GameAssembly.dll` SHA-256 : `76CE9DF3AA273FB2066F86B08F542F2508A6F63CA31C29B7B994123145F67118`.
+- `global-metadata.dat` SHA-256 : `CD7D5C5B5992EDE5A3EAFEF9A2ED63A0D196E7A4B6BF77116B56ACCE82F86D70`.
 - Les fichiers du client et captures locales ne sont pas inclus dans le dépôt. Les tests de migration n'utilisent aucune identité réelle.

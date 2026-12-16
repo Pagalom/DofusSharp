@@ -4,7 +4,7 @@ using static Tests.BestCrush.Network.NetworkPayload;
 
 namespace Tests.BestCrush.Network;
 
-// Synthetic 3.8.4.8 fixtures. These exercise the shipped ingress profile and
+// Synthetic 3.8.4.9 fixtures. These exercise the shipped ingress profile and
 // existing strict ephemeral readers, without manufacturing account identity.
 public sealed class Dofus38CharacterProfessionsProtocolTest
 {
@@ -15,7 +15,7 @@ public sealed class Dofus38CharacterProfessionsProtocolTest
     {
         var map = LoadMap();
         Assert.True(map.IngressAdapter.Enabled);
-        Assert.Equal("3.8.4.8", map.IngressAdapter.ClientBuild);
+        Assert.Equal("3.8.4.9", map.IngressAdapter.ClientBuild);
         Assert.True(map.IngressAdapter.TryNormalize(physical, raw, out var key, out var body));
         Assert.Equal(expected, key);
         // Character and profession readers consume the live schema before the
@@ -33,10 +33,10 @@ public sealed class Dofus38CharacterProfessionsProtocolTest
     {
         var first = Character(41, "Fixture-Alpha", 196, 9);
         var second = Character(42, "Fixture-Beta", 101, 18);
-        var rosterBody = Canonical("kyd", "ksc", Message(Bytes(1, first), Bytes(1, second)));
+        var rosterBody = Canonical("ctgj", "ksc", Message(Bytes(1, first), Bytes(1, second)));
         // The account scalar and unrelated second character in this success
         // envelope must not be interpreted as the active character.
-        var selectedBody = Canonical("kxo", "ksb", Bytes(1, Message(
+        var selectedBody = Canonical("ctfu", "ksb", Bytes(1, Message(
             Unsigned(1, 900_002), Bytes(2, second), Bytes(4, first))));
 
         Assert.True(CharacterWireCandidateDecoder.TryDecode("ksc", rosterBody, out var roster));
@@ -63,7 +63,7 @@ public sealed class Dofus38CharacterProfessionsProtocolTest
     public void ASelectionErrorBranchDoesNotCreateAnEphemeralCharacter()
     {
         var rawError = Bytes(2, Unsigned(1, 3));
-        Assert.False(LoadMap().IngressAdapter.TryNormalize("kxo", rawError, out _, out _));
+        Assert.False(LoadMap().IngressAdapter.TryNormalize("ctfu", rawError, out _, out _));
     }
 
     private static byte[] Profession(ulong id, ulong level, ulong xp, ulong lower, ulong upper) =>
@@ -77,7 +77,7 @@ public sealed class Dofus38CharacterProfessionsProtocolTest
             (ulong)(index + 1), index == 0 ? 1UL : (ulong)(100 + index),
             index == 0 ? 0UL : (ulong)(200_000 + 1_000 * index),
             (ulong)(100_000 + 1_000 * index), (ulong)(300_000 + 1_000 * index)))).ToArray();
-        var body = Canonical("itb", "ipz", Message(Unsigned(1, 2), Message(rows)));
+        var body = Canonical("crbl", "ipz", Message(Unsigned(1, 2), Message(rows)));
 
         Assert.True(ProfessionIpzDecoder.TryDecode(body, out var snapshot));
         Assert.NotNull(snapshot);
@@ -97,7 +97,7 @@ public sealed class Dofus38CharacterProfessionsProtocolTest
     [Fact]
     public void TheSameProfessionMessageCanCarryAnIsolatedProgressUpdate()
     {
-        var body = Canonical("itb", "ipz", Bytes(2,
+        var body = Canonical("crbl", "ipz", Bytes(2,
             Profession(7, 44, 123_456, 120_000, 130_000)));
         Assert.True(ProfessionIpzDecoder.TryDecodeSingleRow(body, out var row));
         Assert.NotNull(row);

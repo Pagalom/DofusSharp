@@ -105,7 +105,15 @@
                 </span></div>
                 <div class="main-profit"><small>@ProfitabilityOverlaySnapshot.RouteName(route)</small><div class="gain-row"><strong class="gain @Tone(profit.Gain(route,focus))" title="@MissingProfit(profit,route,focus)">@Signed(profit.Gain(route,focus)) @if(!Data.Loading && profit.Gain(route,focus) is null){<i class="bi bi-info-circle warning" style="font-size:14px"></i>}</strong>
                 @if(checks.Count>0){<button class="price-check" title="Prix à actualiser · cliquer pour copier" @onpointerenter="()=>Hover(checkPopup)" @onpointerleave="()=>Host.LeavePopup(checkPopup.Key)" @onclick="()=>Copy(checks.Select(l=>l.Name))"><i class="bi bi-arrow-repeat"></i> @checks.Count</button>}</div>
-                @if(profit.Roi(route,focus) is { } roi){<small>@roi.ToString("N1") % de rentabilité</small>}</div>
+                @if(profit.Roi(route,focus) is { } roi){<small>@roi.ToString("N1") % de rentabilité</small>}
+                @if(profit.CrushForecast(route,focus) is { } forecast)
+                {
+                    <small class="crush-forecast">
+                        @(forecast.AtLeast ? "≥" : "~")×@forecast.Count.ToString("N0") @(forecast.Count == 1 ? "concassage" : "concassages") ·
+                        <span title="@(route == OverlayRoute.PurchaseCrush ? "Plafond d’achat par objet" : "Plafond de craft par objet")">⤒ @Money(forecast.PriceCeiling)</span>
+                    </small>
+                }
+                </div>
                 @if(route is OverlayRoute.CraftSale or OverlayRoute.CraftCrush)
                 {
                     var ingredients=new OverlayPopup($"craft:{profit.FocusId}","Craft",profit.Ingredients);

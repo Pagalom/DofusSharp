@@ -9,6 +9,7 @@ namespace BestCrush.Services;
 public sealed record ItemEconomicGraphPoint(DateTime AtUtc, double? Purchase, double? Craft, double? Coefficient);
 public sealed record ItemEconomicGraphProjectionPoint(int Iteration, double? Purchase, double? Craft,
     double Coefficient, double? NetRuneValue);
+internal readonly record struct ProfitableCrushForecast(int Count, bool AtLeast, double? PriceCeiling);
 public sealed record ItemEconomicGraphSnapshot(IReadOnlyList<ItemEconomicGraphPoint> History,
     double? PurchaseCost, double? CraftCost, double? CoefficientPercent, CoefficientSource? CoefficientSource,
     double? NetRuneValueAt100, int Level, bool CanCrush)
@@ -27,6 +28,7 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
 {
     public const int MaximumHistoryPoints = 512;
     private const int MaximumHistoryEvents = 8192;
+    private const int MaximumProjectionHorizon = 2000;
 
     public async Task<ItemEconomicGraphSnapshot> LoadAsync(ItemEconomicGraphRequest request, CancellationToken token = default)
     {
@@ -316,16 +318,57 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
     {
         if (!snapshot.CanCrush || snapshot.Level is < 1 or > 200 || snapshot.CoefficientPercent is not > 0 ||
             !double.IsFinite(snapshot.CoefficientPercent.Value)) return [];
-        horizon = Math.Clamp(horizon, 0, 2000);
-        double baseline = snapshot.CoefficientPercent.Value, k = CoefficientStepFactor(snapshot.Level);
+        horizon = Math.Clamp(horizon, 0, MaximumProjectionHorizon);
+        double reciprocal = 1 / snapshot.CoefficientPercent.Value, k = CoefficientStepFactor(snapshot.Level);
         var offers = snapshot.KnownPurchaseOffers.Where(p => p > 0 && double.IsFinite(p)).Order().ToArray();
         return Enumerable.Range(0, horizon + 1).Select(n =>
         {
-            double coefficient = 1 / (1 / baseline + n * k);
-            double? purchase = n == 0 || offers.Length == 0 ? snapshot.PurchaseCost : offers[Math.Min(n - 1, offers.Length - 1)];
+            double coefficient = ProjectedCoefficient(reciprocal, k, n);
+            double? purchase = ProjectedPurchaseCost(snapshot.PurchaseCost, offers, n);
             return new ItemEconomicGraphProjectionPoint(n, purchase, snapshot.CraftCost, coefficient,
                 snapshot.NetRuneValueAt100 is > 0 && double.IsFinite(snapshot.NetRuneValueAt100.Value)
-                    ? coefficient / 100 * snapshot.NetRuneValueAt100 : null);
+                    ? ProjectedRuneValue(coefficient, snapshot.NetRuneValueAt100.Value) : null);
         }).ToArray();
     }
+
+    internal static ProfitableCrushForecast? ForecastProfitableCrushes(int level, double coefficient,
+        double currentNetRuneValue, double? cost, double fmCost, IReadOnlyList<double> sortedOffers)
+    {
+        double? firstCost = ProjectedPurchaseCost(cost, sortedOffers, 1);
+        if (level is < 1 or > 200 || coefficient <= 0 || !double.IsFinite(coefficient) ||
+            currentNetRuneValue <= 0 || !double.IsFinite(currentNetRuneValue) ||
+            firstCost is not { } knownCost || knownCost < 0 || !double.IsFinite(knownCost) ||
+            fmCost < 0 || !double.IsFinite(fmCost))
+            return null;
+
+        double reciprocal = 1 / coefficient, k = CoefficientStepFactor(level);
+        double valueAt100 = currentNetRuneValue / (coefficient / 100);
+        if (!double.IsFinite(valueAt100)) return null;
+
+        // Yield declines while the cost stays flat or increases through the observed offers.
+        double AffordableCost(int iteration) =>
+            ProjectedRuneValue(ProjectedCoefficient(reciprocal, k, iteration), valueAt100) - fmCost;
+
+        int profitable = 0, limit = MaximumProjectionHorizon + 1;
+        while (limit - profitable > 1)
+        {
+            int iteration = profitable + (limit - profitable) / 2;
+            if (AffordableCost(iteration) > ProjectedPurchaseCost(cost, sortedOffers, iteration))
+                profitable = iteration;
+            else
+                limit = iteration;
+        }
+
+        // Use the last profitable iteration, or the next one if none are profitable at the current cost.
+        double affordableCost = AffordableCost(Math.Max(1, profitable));
+        double? priceCeiling = affordableCost > 0 ? Math.Ceiling(affordableCost) - 1 : null;
+        return new(profitable, profitable == MaximumProjectionHorizon, priceCeiling);
+    }
+
+    private static double ProjectedCoefficient(double reciprocal, double k, int iteration) => 1 / (reciprocal + iteration * k);
+
+    private static double ProjectedRuneValue(double coefficient, double valueAt100) => coefficient / 100 * valueAt100;
+
+    private static double? ProjectedPurchaseCost(double? currentCost, IReadOnlyList<double> sortedOffers, int iteration) =>
+        iteration == 0 || sortedOffers.Count == 0 ? currentCost : sortedOffers[Math.Min(iteration - 1, sortedOffers.Count - 1)];
 }

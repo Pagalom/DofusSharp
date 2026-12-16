@@ -67,6 +67,39 @@ public sealed class OverlayProfitabilityTest
         Assert.Equal(OverlayRoute.CraftSale,choice.Route);Assert.Null(snapshot.Revenue(OverlayRoute.PurchaseCrush,null));
         Assert.Equal(60,snapshot.Gain(choice.Route,null));
     }
+
+    [Fact]
+    public void CrushingForecastUsesTheSelectedRouteAndFocus()
+    {
+        var snapshot = Snapshot((null, 1000, true), (Characteristic.Strength, 2000, true)) with
+        {
+            Craft = 850,
+            PurchaseOffers = [100, 800, 900]
+        };
+
+        Assert.Equal(new ProfitableCrushForecast(7, false, 903), snapshot.CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Equal(new ProfitableCrushForecast(7, false, 903), (snapshot with { Purchase = null }).CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Equal(new ProfitableCrushForecast(16, false, 850), snapshot.CrushForecast(OverlayRoute.CraftCrush, null));
+        Assert.True(snapshot.CrushForecast(OverlayRoute.CraftCrush, Characteristic.Strength)?.Count > 16);
+        Assert.Null(snapshot.CrushForecast(OverlayRoute.CraftSale, null));
+    }
+
+    [Fact]
+    public void CrushingForecastDeductsFmAndOnlyShowsKnownCostsAndYields()
+    {
+        var snapshot = Snapshot((null, 1000, true), (Characteristic.Intelligence, 2000, false)) with
+        {
+            Purchase = 850,
+            FmCost = 100
+        };
+
+        Assert.Equal(new ProfitableCrushForecast(0, false, 843), snapshot.CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Equal(new ProfitableCrushForecast(0, false, null), (snapshot with { FmCost = 950 }).CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Null(snapshot.CrushForecast(OverlayRoute.PurchaseCrush, Characteristic.Intelligence));
+        Assert.Null((snapshot with { Purchase = null }).CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Null((snapshot with { FmCostKnown = false }).CrushForecast(OverlayRoute.PurchaseCrush, null));
+    }
+
     private sealed class ConservativeSettings:IBestCrushSettingsProvider
     {
         public bool EquipmentCaptureEnabled=>false;public bool RuneCaptureEnabled=>false;

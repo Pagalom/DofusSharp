@@ -147,8 +147,14 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
                 purchaseDetails.Insert(0,new(item.Name,1,buy,buy,"Prix d’obtention",buy is null,item.DofusDbId)
                     {Freshness=buy is not null?DataFreshness.Fresh:DataFreshness.Stale});
             if(purchaseDetails.Count==0)purchaseDetails.Add(new(item.Name,1,buy,buy,null,buy is null,item.DofusDbId));
+            var effectiveQuote = quotes.GetValueOrDefault((item.DofusDbId, 1));
+            var offers = crushing is not null && effectiveQuote?.Source == MarketPriceSource.InGameAutomatic
+                ? ItemEconomicGraphService.ValidPurchaseOffers(effectiveQuote, scope.ServiceProvider
+                    .GetService<EquipmentMarketOfferBook>()?.SnapshotFor(server, item.DofusDbId, DateTime.UtcNow))
+                : null;
             var value=new ProfitabilityOverlaySnapshot(item,server,rollLabel,crushing,buy,craft,sale?.Value,
                 ingredients,checks,runeChecks,fmCost,fmKnown){FocusId=focusId,PurchaseDetails=purchaseDetails,WasCrushed=_wasCrushed,
+                PurchaseOffers=offers?.Prices??[],
                 HasExo=item is Equipment eq && CrushingFocusRules.HasExo(eq,roll ?? eq.Characteristics.ToDictionary(l=>l.Characteristic,l=>(l.From+l.To)/2.0))};
             if (revision != Volatile.Read(ref _revision)) return;
             Profitability=value;

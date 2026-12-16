@@ -4,7 +4,7 @@ using static Tests.BestCrush.Network.NetworkPayload;
 
 namespace Tests.BestCrush.Network;
 
-// Synthetic 3.8.4.8 wire fixtures, independently written from the native
+// Synthetic 3.8.4.9 wire fixtures, independently written from the native
 // breeding consumers. They exercise the shipped profile and both normalization
 // stages before the existing business decoder; these are not captured identities.
 public sealed class Dofus38BreedingProtocolTest
@@ -19,7 +19,7 @@ public sealed class Dofus38BreedingProtocolTest
     {
         var map = LoadMap();
         Assert.True(map.IngressAdapter.Enabled);
-        Assert.Equal("3.8.4.8", map.IngressAdapter.ClientBuild);
+        Assert.Equal("3.8.4.9", map.IngressAdapter.ClientBuild);
         Assert.True(map.IngressAdapter.TryNormalize(physicalKey, raw, out var key, out var body));
         Assert.Equal(expectedCanonical, key);
         return map.NormalizeBody(key, body);
@@ -35,7 +35,7 @@ public sealed class Dofus38BreedingProtocolTest
             Mount(First, level: 96, experience: 160_000, serenity: -2_001, species: 37, male: true, sterile: true),
             Mount(Second, level: 12, experience: 7_600, serenity: 1_209, species: 18, male: false, sterile: false)));
 
-        var reading = BreedingPaddockDecoder.Decode(Normalize("hsp", "hrf", raw));
+        var reading = BreedingPaddockDecoder.Decode(Normalize("cpyi", "hrf", raw));
 
         Assert.NotNull(reading);
         Assert.Equal(6, reading.Gauges.Count);
@@ -69,31 +69,31 @@ public sealed class Dofus38BreedingProtocolTest
             Bytes(1, Mount(First, 96, 160_000, -300, 37, true, false)),
             Bytes(1, Mount(Second, 12, 7_600, 900, 18, false, false))));
 
-        var mounts = BreedingPaddockDecoder.DecodeStable(Normalize("hti", "hqv", raw));
+        var mounts = BreedingPaddockDecoder.DecodeStable(Normalize("cqbu", "hqv", raw));
 
         Assert.NotNull(mounts);
         Assert.Equal(new[] { First, Second }, mounts.Select(mount => mount.Id));
         Assert.Equal(new[] { 96, 12 }, mounts.Select(mount => mount.Level));
-        Assert.Empty(BreedingPaddockDecoder.DecodeStable(Normalize("hti", "hqv", Bytes(2, [])))!);
-        AssertErrorBranchRejected("hti", Unsigned(1, 0));
+        Assert.Empty(BreedingPaddockDecoder.DecodeStable(Normalize("cqbu", "hqv", Bytes(2, [])))!);
+        AssertErrorBranchRejected("cqbu", Unsigned(1, 0));
     }
 
     [Fact]
     public void SelectedEnclosureRequestAndResponseKeepTheCorrectNumberAndBody()
     {
         Assert.Equal(3, BreedingPaddockDecoder.DecodeEnclosureRequest(
-            Normalize("huk", "hot", Unsigned(2, 3))));
+            Normalize("cqcw", "hot", Unsigned(2, 3))));
         Assert.Null(BreedingPaddockDecoder.DecodeEnclosureRequest(
-            Normalize("huk", "hot", Unsigned(2, 7))));
+            Normalize("cqcw", "hot", Unsigned(2, 7))));
 
         var raw = Bytes(1, Bytes(2, Enclosure(Mount(First, 96, 160_000, -300, 37, true, false))));
-        var reading = BreedingPaddockDecoder.DecodeSelectedEnclosure(Normalize("htw", "hpa", raw));
+        var reading = BreedingPaddockDecoder.DecodeSelectedEnclosure(Normalize("cqci", "hpa", raw));
 
         Assert.NotNull(reading);
         Assert.Equal(6, reading.Gauges.Count);
         Assert.Equal(First, Assert.Single(reading.Mounts).Id);
         // An error branch cannot be mistaken for an empty successful enclosure.
-        AssertErrorBranchRejected("htw", Unsigned(3, 1));
+        AssertErrorBranchRejected("cqci", Unsigned(3, 1));
     }
 
     [Fact]
@@ -102,10 +102,10 @@ public sealed class Dofus38BreedingProtocolTest
         var results = Message(Bytes(1, Transfer(First, 0)), Bytes(1, Transfer(Second, 1)));
 
         Assert.Equal(First, Assert.Single(BreedingPaddockDecoder.DecodeStableTransfer(
-            Normalize("hux", "hqy", results), intoStable: true)!));
+            Normalize("cqdj", "hqy", results), intoStable: true)!));
         Assert.Equal(First, Assert.Single(BreedingPaddockDecoder.DecodeStableTransfer(
-            Normalize("hsb", "hqk", Bytes(2, results)), intoStable: false)!));
-        AssertErrorBranchRejected("hsb", Unsigned(1, 1));
+            Normalize("cpxu", "hqk", Bytes(2, results)), intoStable: false)!));
+        AssertErrorBranchRejected("cpxu", Unsigned(1, 1));
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class Dofus38BreedingProtocolTest
     {
         var mount = Mount(First, 96, 160_000, -300, 37, true, false);
 
-        Assert.Null(BreedingPaddockDecoder.Decode(Normalize("hsp", "hrf",
+        Assert.Null(BreedingPaddockDecoder.Decode(Normalize("cpyi", "hrf",
             Bytes(1, Enclosure(mount, mount)))));
     }
 

@@ -33,7 +33,7 @@ public sealed class Dofus38ForgemagingProtocolTest
     }
     private static (ForgemagingSession Session, ForgemagingWorkshopTracker Tracker) Create()
     {
-        var (_, body) = Normalize("kht", Detail(1001, 42, 10));
+        var (_, body) = Normalize("csqa", Detail(1001, 42, 10));
         var initial = LiveForgemagingProtocol.WorkshopItem(body)!.Value;
         var session = new ForgemagingSession { ItemId = 42, ItemName = "Test", GameRecordingId = "synthetic-protocol38", Level = 1, Sink = initial.Sink,
             Lines = [new() { Characteristic = Characteristic.Vitality, Current = 10, Target = 20 }] };
@@ -41,20 +41,20 @@ public sealed class Dofus38ForgemagingProtocolTest
     }
     private static void Slot(ForgemagingWorkshopTracker tracker)
     {
-        Observe(tracker, "C→S", "kew", Message(Unsigned(1, 2002), Unsigned(2, 10)));
-        Observe(tracker, "S→C", "kht", Detail(2002, 1523, 5, 10));
+        Observe(tracker, "C→S", "csne", Message(Unsigned(1, 2002), Unsigned(2, 10)));
+        Observe(tracker, "S→C", "csqa", Detail(2002, 1523, 5, 10));
     }
     private static void Ready(ForgemagingWorkshopTracker tracker, bool ready = true) =>
-        Observe(tracker, "C→S", "kdm", Message(Unsigned(2, 987654), ready ? Unsigned(3, 1) : []));
+        Observe(tracker, "C→S", "cslu", Message(Unsigned(2, 987654), ready ? Unsigned(3, 1) : []));
     private static ForgemagingTrackingUpdate Consume(ForgemagingWorkshopTracker tracker, ulong quantity = 9) =>
-        Observe(tracker, "S→C", "iuv", Bytes(2, Message(Unsigned(1, quantity), Unsigned(2, 2002))));
+        Observe(tracker, "S→C", "crde", Bytes(2, Message(Unsigned(1, quantity), Unsigned(2, 2002))));
     private static byte[] Result(int vitality = 15, ulong uid = 1001, bool smithmagic = true) =>
         Message(Unsigned(3, 2), Bytes(2, Message(Bytes(1, Body(uid, 42, vitality)), smithmagic ? Unsigned(2, 0) : [])));
 
     [Fact]
     public void ZeroPoolIsReadOnlyWithVerifiedIngressUidAndLegacyStillRequiresItsFloat()
     {
-        var (_, body) = Normalize("kht", Detail(1001, 42, 10));
+        var (_, body) = Normalize("csqa", Detail(1001, 42, 10));
         Assert.Equal(0, LiveForgemagingProtocol.WorkshopItem(body)!.Value.Sink);
         var fields = ProtoWire.ReadFields(body)!;
         Assert.Equal(1001UL, fields.Single(field => field.Number == 13).Varint);
@@ -66,7 +66,7 @@ public sealed class Dofus38ForgemagingProtocolTest
     public void ReadyUsesConfirmedSlotUidAndNeverTreatsExchangeStepAsRuneUid()
     {
         var (session, tracker) = Create(); Slot(tracker); Ready(tracker); Consume(tracker);
-        Assert.Equal(ForgemagingTrackingUpdate.Recorded, Observe(tracker, "S→C", "kgr", Result()));
+        Assert.Equal(ForgemagingTrackingUpdate.Recorded, Observe(tracker, "S→C", "csoy", Result()));
         var attempt = Assert.Single(session.Attempts);
         Assert.Equal(1523, attempt.Rune.Id);
         Assert.Equal(245, session.KnownSpent);
@@ -77,7 +77,7 @@ public sealed class Dofus38ForgemagingProtocolTest
     public void ReadyWithoutTheConfirmedRuneSlotCannotCreateAnAttempt()
     {
         var (session, tracker) = Create(); Ready(tracker); Consume(tracker);
-        Observe(tracker, "S→C", "kgr", Result());
+        Observe(tracker, "S→C", "csoy", Result());
         Assert.Empty(session.Attempts);
     }
 
@@ -101,8 +101,8 @@ public sealed class Dofus38ForgemagingProtocolTest
     public void RemovingTheRuneInvalidatesTheAssociationBeforeAnotherReady()
     {
         var (session, tracker) = Create(); Slot(tracker); Ready(tracker);
-        Observe(tracker, "C→S", "kew", Message(Unsigned(1, 2002), Unsigned(2, unchecked((ulong)-10L))));
-        Ready(tracker); Consume(tracker); Observe(tracker, "S→C", "kgr", Result());
+        Observe(tracker, "C→S", "csne", Message(Unsigned(1, 2002), Unsigned(2, unchecked((ulong)-10L))));
+        Ready(tracker); Consume(tracker); Observe(tracker, "S→C", "csoy", Result());
         Assert.Empty(session.Attempts);
     }
 
@@ -110,9 +110,9 @@ public sealed class Dofus38ForgemagingProtocolTest
     public void EachAutoRepeatStillRequiresItsOwnDecrementAndMatchingResult()
     {
         var (session, tracker) = Create(); Slot(tracker); Ready(tracker);
-        Consume(tracker, 9); Observe(tracker, "S→C", "kgr", Result(15));
-        Consume(tracker, 8); Observe(tracker, "S→C", "kgr", Result(20));
-        Observe(tracker, "S→C", "kgr", Result(20));
+        Consume(tracker, 9); Observe(tracker, "S→C", "csoy", Result(15));
+        Consume(tracker, 8); Observe(tracker, "S→C", "csoy", Result(20));
+        Observe(tracker, "S→C", "csoy", Result(20));
         Assert.Equal(2, session.Attempts.Count);
         Assert.Equal(490, session.KnownSpent);
     }
@@ -124,7 +124,7 @@ public sealed class Dofus38ForgemagingProtocolTest
     {
         var (session, tracker) = Create(); Slot(tracker); Ready(tracker); Consume(tracker);
         var result = otherEquipment ? Result(uid: 777) : Result(smithmagic: false);
-        Assert.Equal(ForgemagingTrackingUpdate.Gap, Observe(tracker, "S→C", "kgr", result));
+        Assert.Equal(ForgemagingTrackingUpdate.Gap, Observe(tracker, "S→C", "csoy", result));
         Assert.Empty(session.Attempts);
     }
 }

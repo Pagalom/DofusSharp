@@ -29,7 +29,7 @@ public sealed class Dofus38AcquisitionProtocolTest
     {
         var map = LoadMap();
         var tracker = new EquipmentAcquisitionTracker();
-        var listing = Normalize(map, "kjo", Message(Unsigned(1, 2), Unsigned(3, 42), Bytes(2,
+        var listing = Normalize(map, "csrv", Message(Unsigned(1, 2), Unsigned(3, 42), Bytes(2,
             Message(Unsigned(1, 501), Bytes(2, Packed(1234, 0, 0, 0)),
                 Unsigned(3, 2), Unsigned(5, 42)))), -1);
         var market = Assert.IsType<MarketObservation>(SemanticDecoders.TryDecodeJzsEquipmentPrices(
@@ -38,13 +38,13 @@ public sealed class Dofus38AcquisitionProtocolTest
 
         ObservedEquipmentAcquisition? Observe(DofusWireMessage message) => tracker.Observe(map,
             message, map.NormalizeBody(message.Key, message.Body), Lease);
-        Assert.Null(Observe(Normalize(map, "keu", Message(
+        Assert.Null(Observe(Normalize(map, "csnc", Message(
             Unsigned(1, 501), Unsigned(2, 1234), Unsigned(3, 1)), 0, "C→S")));
         // The confirmation's integer siblings are deliberately different from
         // offer UID and quantity. Only its proven boolean is interpreted.
-        var confirmation = Normalize(map, "kfd", Message(
+        var confirmation = Normalize(map, "csnk", Message(
             Unsigned(1, 777), Unsigned(2, 1), Unsigned(3, 888)), confirmationFirst ? 1 : 2);
-        var inventory = Normalize(map, "iuu", Bytes(1, Message(Unsigned(1, 63), Bytes(2,
+        var inventory = Normalize(map, "crdd", Bytes(1, Message(Unsigned(1, 63), Bytes(2,
             Message(Unsigned(4, 88), Unsigned(5, 1), Unsigned(6, 42))))), confirmationFirst ? 2 : 1);
         Assert.Null(Observe(confirmationFirst ? confirmation : inventory));
         var acquisition = Assert.IsType<ObservedEquipmentAcquisition>(
@@ -62,7 +62,7 @@ public sealed class Dofus38AcquisitionProtocolTest
     {
         var map = LoadMap();
         var item = Message(Unsigned(4, 88), Unsigned(5, 1), Unsigned(6, 42));
-        var message = Normalize(map, "kgr", Message(Unsigned(3, 2), Bytes(2,
+        var message = Normalize(map, "csoy", Message(Unsigned(3, 2), Bytes(2,
             Message(Bytes(1, item), forgemaging ? Unsigned(2, 0) : []))), 0);
         Assert.Equal(CurrentCraftDecoder.CanonicalKey, message.Key);
         var tracker = new EquipmentAcquisitionTracker();

@@ -571,9 +571,9 @@
   },
   "personal_market_history": "kxt",
   "ingress_profile": {
-    "clientBuild": "3.8.4.8",
+    "clientBuild": "3.8.4.9",
     "messages": {
-      "kdv": {
+      "csmd": {
         "canonical": "kag",
         "projection": {
           "1": {
@@ -617,7 +617,7 @@
           }
         }
       },
-      "kht": {
+      "csqa": {
         "canonical": "kch",
         "projection": {
           "1": {
@@ -764,7 +764,7 @@
           }
         }
       },
-      "iuf": {
+      "crcp": {
         "canonical": "irl",
         "projection": {
           "2": {
@@ -894,7 +894,7 @@
           }
         }
       },
-      "ivv": {
+      "cree": {
         "canonical": "irp",
         "projection": {
           "2": {
@@ -1024,7 +1024,7 @@
           }
         }
       },
-      "iuu": {
+      "crdd": {
         "canonical": "iqx",
         "projection": {
           "2": {
@@ -1149,7 +1149,7 @@
           }
         }
       },
-      "ius": {
+      "crdb": {
         "canonical": "iqy",
         "projection": {
           "1": {
@@ -1274,7 +1274,7 @@
           }
         }
       },
-      "iwa": {
+      "crej": {
         "canonical": "iqz",
         "projection": {
           "1": {
@@ -1399,7 +1399,7 @@
           }
         }
       },
-      "iuv": {
+      "crde": {
         "canonical": "irx",
         "projection": {
           "3": {
@@ -1421,19 +1421,19 @@
           }
         }
       },
-      "iuh": {
+      "crcr": {
         "canonical": "iqm",
         "fields": {
           "1": 1
         }
       },
-      "ivd": {
+      "crdm": {
         "canonical": "itf",
         "fields": {
           "1": 1
         }
       },
-      "kew": {
+      "csne": {
         "canonical": "jys",
         "projection": {
           "1": {
@@ -1453,7 +1453,7 @@
           }
         }
       },
-      "kdm": {
+      "cslu": {
         "canonical": "smithmagic_ready",
         "projection": {
           "1": {
@@ -1468,7 +1468,7 @@
           }
         }
       },
-      "kha": {
+      "csph": {
         "canonical": "jyz",
         "projection": {
           "1": {
@@ -1478,7 +1478,7 @@
           }
         }
       },
-      "iwl": {
+      "creu": {
         "canonical": "irb",
         "projection": {
           "2": {
@@ -1505,7 +1505,7 @@
           }
         }
       },
-      "kgr": {
+      "csoy": {
         "canonical": "kco",
         "projection": {
           "1": {
@@ -1648,14 +1648,14 @@
           }
         }
       },
-      "kjl": {
+      "csrs": {
         "canonical": "kbr",
         "fields": {
           "1": 1,
           "2": 2
         }
       },
-      "kjo": {
+      "csrv": {
         "canonical": "jzs",
         "projection": {
           "1": {
@@ -1786,7 +1786,7 @@
           }
         }
       },
-      "kfh": {
+      "csno": {
         "canonical": "kas",
         "projection": {
           "1": {
@@ -1900,7 +1900,7 @@
           }
         }
       },
-      "keu": {
+      "csnc": {
         "canonical": "kbf",
         "projection": {
           "1": {
@@ -1920,7 +1920,7 @@
           }
         }
       },
-      "kfd": {
+      "csnk": {
         "canonical": "purchase_confirmation",
         "projection": {
           "1": {
@@ -1940,7 +1940,7 @@
           }
         }
       },
-      "keb": {
+      "csmj": {
         "canonical": "jyq",
         "projection": {
           "1": {
@@ -1963,7 +1963,7 @@
           }
         }
       },
-      "kdz": {
+      "csmh": {
         "canonical": "jxt",
         "projection": {
           "1": {
@@ -1995,7 +1995,7 @@
           }
         }
       },
-      "iul": {
+      "crcu": {
         "canonical": "iqp",
         "projection": {
           "1": {
@@ -2005,7 +2005,7 @@
           }
         }
       },
-      "ivo": {
+      "crdx": {
         "canonical": "ire",
         "projection": {
           "1": {
@@ -2064,7 +2064,7 @@
           }
         }
       },
-      "ivc": {
+      "crdl": {
         "canonical": "isr",
         "projection": {
           "3": {
@@ -2086,7 +2086,7 @@
           }
         }
       },
-      "ldm": {
+      "ctls": {
         "canonical": "kxt",
         "projection": {
           "1": {
@@ -2219,7 +2219,7 @@
           }
         }
       },
-      "hsp": {
+      "cpyi": {
         "canonical": "hrf",
         "projection": {
           "1": {
@@ -2319,7 +2319,7 @@
           }
         }
       },
-      "hti": {
+      "cqbu": {
         "canonical": "hqv",
         "projection": {
           "1": {
@@ -2397,7 +2397,7 @@
           }
         }
       },
-      "huk": {
+      "cqcw": {
         "canonical": "hot",
         "projection": {
           "1": {
@@ -2407,7 +2407,7 @@
           }
         }
       },
-      "htw": {
+      "cqci": {
         "canonical": "hpa",
         "projection": {
           "1": {
@@ -2514,7 +2514,7 @@
           }
         }
       },
-      "hux": {
+      "cqdj": {
         "canonical": "hqy",
         "projection": {
           "1": {
@@ -2536,7 +2536,7 @@
           }
         }
       },
-      "hsb": {
+      "cpxu": {
         "canonical": "hqk",
         "projection": {
           "1": {
@@ -2565,7 +2565,7 @@
           }
         }
       },
-      "kyd": {
+      "ctgj": {
         "canonical": "ksc",
         "projection": {
           "2": {
@@ -2611,7 +2611,7 @@
           }
         }
       },
-      "kxo": {
+      "ctfu": {
         "canonical": "ksb",
         "projection": {
           "1": {
@@ -2664,7 +2664,7 @@
           }
         }
       },
-      "itb": {
+      "crbl": {
         "canonical": "ipz",
         "projection": {
           "1": {
@@ -2703,7 +2703,7 @@
       }
     },
     "allow_bodyless": [
-      "ivv"
+      "cree"
     ]
   }
 }

@@ -1,0 +1,2 @@
+- Les relevés en jeu fonctionnent à nouveau avec Dofus 3.8.4.9.
+- L’overlay Rentabilité indique le nombre estimé de concassages rentables et le prix plafond par objet selon le mode choisi (achat ou craft).
