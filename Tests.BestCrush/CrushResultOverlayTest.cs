@@ -217,6 +217,14 @@ public sealed class CrushResultOverlayTest
         Assert.Contains("125 % · Vitalité", two);
         Assert.Contains("45 K", two);
         Assert.Contains("80 K", two);
+        var predicted = captured with { Initial = new(50, 130.45, CoefficientSource.InGameAutomatic, Characteristic.Wisdom),
+            PredictedCoefficient = new(130.45, CoefficientSource.InGameAutomatic) };
+        var rendered = await Render(single with { Equipments = [item with { Comparison = predicted }] });
+        Assert.Contains($"~{130.45:0.##} % · Sagesse", rendered);
+        Assert.Contains("125 % · Vitalité", rendered);
+        var missing = await Render(single with { Equipments = [item with { Comparison = predicted with { Initial = null } }] });
+        Assert.Contains($"~{130.45:0.##} %", missing);
+        Assert.Contains("125 % · Vitalité", missing);
         string multi = await Render(session);
         Assert.Contains("crush-tabs", multi);
         Assert.Contains("Bottes #1", multi);

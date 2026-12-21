@@ -7,6 +7,36 @@ namespace BestCrush.Services;
 
 internal static class CrushOperationAssessment
 {
+    // Number copies by equipment, never by position across unrelated items.
+    // The pre-crush quote already includes one step and is independent of the actual result.
+    internal static NetworkCrushResultLine[] PrepareBatch(IReadOnlyList<NetworkCrushResultLine> lines)
+    {
+        Dictionary<long, int> counts = [];
+        return lines.Select(line =>
+        {
+            var id = line.EquipmentDofusDbId;
+            int iteration = counts[id] = counts.GetValueOrDefault(id) + 1;
+            return line with { Iteration = iteration };
+        }).ToArray();
+    }
+
+    internal static CrushCoefficientEstimate? Prediction(NetworkCrushResultLine line, int? level)
+    {
+        if (line.Initial is { } quote)
+            return new(CrushingCoefficient.ForCrush(level ?? 0, quote.CoefficientPercent, null, line.Iteration), quote.Source);
+        if (line.PriorCoefficient is not { } prior || level is not (> 0 and <= 200)) return null;
+        return new(CrushingCoefficient.ForCrush(level.Value, prior.CoefficientPercent, prior.Source, line.Iteration), prior.Source);
+    }
+
+    internal static CrushInitialEstimate? InitialQuote(NetworkCrushResultLine line, int? level)
+    {
+        var quote = line.Initial;
+        if (quote is null || line.Iteration == 1 || quote.CoefficientPercent <= 0 ||
+            Prediction(line, level) is not { } predicted) return quote;
+        return quote with { Value = quote.Value * (predicted.Percent / quote.CoefficientPercent),
+            CoefficientPercent = predicted.Percent };
+    }
+
     internal static async Task<CrushHistorySessionWriteModel> AddToHistoryAsync(IServiceProvider services,
         CrushHistorySessionWriteModel history, IReadOnlyList<NetworkCrushResultLine> lines,
         IReadOnlyDictionary<long, Equipment?> equipment, IReadOnlyDictionary<long, Rune> runes,
@@ -130,16 +160,17 @@ internal static class CrushOperationAssessment
             focus = selected;
         }
 
-        var initial = line.Initial;
+        var predicted = Prediction(line, level);
+        var initial = InitialQuote(line, level);
         ForgemagingCrushValue? expected = null;
         if (level is { } itemLevel && roll is not null)
         {
-            if (initial is null && line.PriorCoefficient is { } prior)
+            if (initial is null && predicted is not null)
             {
                 var before = ForgemagingCrushAssessment.EstimateRoll(itemLevel, roll, market,
-                    new(prior.CoefficientPercent, prior.ObservedAtUtc) { Source = prior.Source, ResalePrices = observations });
+                    new(predicted.Percent, null) { ResalePrices = observations });
                 if (before.Best is { } best)
-                    initial = new(best.Value, prior.CoefficientPercent, prior.Source, best.Focus, Reconstructed: true);
+                    initial = new(best.Value, predicted.Percent, predicted.Source, best.Focus, Reconstructed: true);
             }
             if (evidence != CrushFocusEvidence.Unknown && line.CoefficientPercent > 0 && double.IsFinite(line.CoefficientPercent))
             {
@@ -160,7 +191,7 @@ internal static class CrushOperationAssessment
         return new(expected?.Value, obtainedValue, focus, receipt.Count, receipt.KnownCost,
             receipt.Unpriced, craftCost, rows)
         {
-            Initial = initial, FocusEvidence = evidence,
+            Initial = initial, PredictedCoefficient = predicted, FocusEvidence = evidence,
             FmBreakdown = receipt.Breakdown
         };
     }

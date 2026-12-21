@@ -1,21 +1,37 @@
 @using BestCrush.Domain.Models
 @using BestCrush.Domain.Services
-@using BestCrush.Services
-@using BestCrush.Components.Overlays
     <span class="coefficient-value @(IsUnknown?"unknown":IsDofocus?"dofocus":null)" tabindex="0"
           data-bs-toggle="@(FloatingTooltip ? "tooltip" : null)" data-bs-title="@(FloatingTooltip ? ObservationLabel : null)"
           data-bs-custom-class="multiline-tooltip">
-        @(IsUnknown?"[100 %]":$"{Value:N1} %")
+        @Label(Level, Value, Source)
         @if (!FloatingTooltip)
         {
-        <span class="coefficient-tip" role="tooltip"><span class="coefficient-tip-panel">
-            <MarketFreshnessIcon Freshness="@(ObservedAtUtc is {} at?PetDataFreshness.Price(at):DataFreshness.Stale)"
-                IsDofocus="IsDofocus" IsUnknown="IsUnknown" LabelOverride="@ObservationLabel" />
-            <span class="coefficient-name">@ItemName</span><strong class="@(IsUnknown?"unknown":null)">@(IsUnknown?"[100 %]":$"{Value:N2} %")</strong>
-        </span></span>
+            <span class="coefficient-tip" role="tooltip"><span class="coefficient-tip-panel">@ObservationLabel</span></span>
         }
     </span>
 @code {
+    [Parameter] public int Level { get; set; }
+    internal static string Label(int level, double? percent, CoefficientSource? source, bool compact = false)
+    {
+        if (CrushingCoefficient.IsUnknown(percent, source)) return "[100 %]";
+        var projected = CrushingCoefficient.ForCrush(level, percent, source);
+        var prefix = level is >= 1 and <= 200 && IsObservation(source) ? "~" : "";
+        return compact ? $"{prefix}{projected:N2}%" : $"{prefix}{projected:0.##} %";
+    }
+
+    private static bool IsObservation(CoefficientSource? source) =>
+        source is CoefficientSource.InGameAutomatic or CoefficientSource.DofocusInitial;
+
+    internal static string Tooltip(double? percent, CoefficientSource? source, DateTime? observedAtUtc)
+    {
+        if (CrushingCoefficient.IsUnknown(percent, source)) return "INCONNUE";
+        var date = observedAtUtc is { } at && at != DateTime.MinValue ? at.ToLocalTime().ToString("dd/MM/yy") : null;
+        if (!IsObservation(source))
+            return date ?? (source == CoefficientSource.Manual ? "Manuel" : "");
+        var previous = $"précédent coeff réel : {percent:0.##}%";
+        return date is null ? previous : $"{previous} date : {date}";
+    }
+
     [Parameter] public bool FloatingTooltip {get;set;}
     [Parameter] public double? Value {get;set;}
     [Parameter] public string ItemName {get;set;}="";
@@ -23,5 +39,5 @@
     [Parameter] public CoefficientSource? Source {get;set;}
     private bool IsDofocus=>Source==CoefficientSource.DofocusInitial;
     private bool IsUnknown=>CrushingCoefficient.IsUnknown(Value,Source);
-    private string ObservationLabel=>IsUnknown?"INCONNUE":IsDofocus?"Dofocus":ObservedAtUtc?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")??"";
+    private string ObservationLabel => Tooltip(Value, Source, ObservedAtUtc);
 }

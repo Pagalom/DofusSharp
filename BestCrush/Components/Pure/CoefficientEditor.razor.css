@@ -1,0 +1,12 @@
+.coefficient-editor, .coefficient-wheel { display:inline-flex; align-items:baseline; gap:.3em; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.coefficient-editor .coefficient-trigger {
+    display:inline-flex; color:inherit; font:inherit; background:none; cursor:text; border:none; padding:0;
+    border-bottom:1px dotted currentColor; line-height:inherit;
+}
+.coefficient-editor .coefficient-trigger:hover, .coefficient-editor.simulated .coefficient-trigger { color:#efc47e; }
+.coefficient-editor.simulated .coefficient-trigger { border-bottom-style:solid; }
+.coefficient-editor input {
+    width:6.25em; min-width:0; border:1px solid #efc47e; border-radius:4px; background:#152429;
+    color:#f3f0e7; padding:0 .25em; font:inherit; text-align:right; line-height:1.2;
+}
+.coefficient-editor input[aria-invalid="true" i] { border-color:#ef9298; }

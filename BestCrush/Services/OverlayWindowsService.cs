@@ -118,7 +118,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
                 return WithLines(popup,indicator.Lines);
             return popup;
         }
-        if(workspace.Profitability is not {} current)return popup;
+        if(workspace.DisplayProfitability is not {} current)return popup;
         if(popup.Comparison is {} previous && previous.FocusId==current.FocusId && !ReferenceEquals(previous,current))
             return popup with{Comparison=current};
         if(popup.Key==$"purchase:{current.FocusId}" || popup.Key==$"purchase:{current.FocusId}:sale")

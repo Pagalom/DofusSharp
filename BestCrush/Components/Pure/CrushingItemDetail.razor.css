@@ -22,7 +22,7 @@
 .crush-sheet tbody th { text-align:left; }
 .crush-sheet thead { background:var(--bc-heading); }
 .crush-sheet thead th[scope=colgroup] { color:var(--bc-gold); padding-bottom:.25rem; }
-.crush-sheet thead tr:first-child th:last-child,.crush-sheet thead tr:nth-child(2) th:nth-child(3),.crush-sheet tbody td:nth-child(8) { border-left:1px solid var(--bc-border); }
+.crush-sheet thead tr:first-child th:last-child,.crush-sheet thead tr:nth-child(2) th:nth-child(3),.crush-sheet tbody td:nth-child(7) { border-left:1px solid var(--bc-border); }
 .crush-sheet tbody tr:nth-child(odd),.crush-sheet tfoot { background:var(--bc-raised); }
 .crush-sheet tfoot th { text-align:right; padding-right:.25rem; }
 .crush-count { color:#b2d3e9; }

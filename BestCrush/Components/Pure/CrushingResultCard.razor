@@ -12,7 +12,8 @@
         @Identity
         @{
             var overview = Overview;
-            var values = _detailSummary ?? RankedSummary;
+            var preview = Preview;
+            var values = _detailSummary ?? PreviewSummary(RankedSummary, overview.Coefficient, preview);
             var route = CrushingResultOverview.Route(Mode, overview.CraftCost, overview.PurchaseCost);
             var outcomeColor = CrushingGainColor.ForHeader(values?.Gain, values?.Cost);
         }
@@ -42,8 +43,9 @@
                 @Price("Craft", overview.CraftCost, route == EquipmentAcquisitionKind.Craft && values?.Gain is not null, values?.RuneValue)
                 @Price("Achat", overview.PurchaseCost, route == EquipmentAcquisitionKind.Purchase && values?.Gain is not null, values?.RuneValue)
             }
-            <span class="result-stat"><small>Coefficient</small><strong><CoefficientValue FloatingTooltip="true" ItemName="@Equipment.Name"
-                Value="overview.Coefficient.CoefficientPercent" ObservedAtUtc="overview.Coefficient.ObservedAtUtc" Source="overview.Coefficient.Source" /> <CrushMultiplier Level="Equipment.Level" Percent="overview.Coefficient.CoefficientPercent" Source="overview.Coefficient.Source" /></strong></span>
+            <span class="result-stat"><small>Coefficient</small><strong><CoefficientEditor @key="(ServerName, Equipment.DofusDbId)" Level="Equipment.Level"
+                Value="overview.Coefficient.CoefficientPercent" ObservedAtUtc="overview.Coefficient.ObservedAtUtc"
+                Source="overview.Coefficient.Source" Preview="preview" PreviewChanged="ChangePreview" /></strong></span>
             @if (_expanded || values.HasValue)
             {
                 <span class="result-stat"><small>Valeur des runes</small><strong>@Money(values?.RuneValue)</strong></span>
@@ -74,7 +76,7 @@
     </Summary>
     <ChildContent>
         <CrushingItemDetail @ref="_detail" Mode="Mode" Equipment="Equipment" ServerName="@ServerName" Owned="Owned" Purchase="Purchase"
-                            Craft="Craft" ShowOverview="false" SummaryChanged="UpdateSummary" />
+                            Craft="Craft" Preview="Preview" ShowOverview="false" SummaryChanged="UpdateSummary" />
         @ChildContent
     </ChildContent>
 </ServiceResult>
@@ -115,6 +117,27 @@
         }
     </text>;
 
+    private double? _localPreview;
+    private double? Preview => _workspace?.PreviewFor(ServerName, Equipment.DofusDbId) ?? _localPreview;
+    private void ChangePreview(double? value)
+    {
+        if (_workspace is null) _localPreview = value;
+        else _workspace.PreviewCoefficient(ServerName, Equipment.DofusDbId, value);
+    }
+    private void PreviewChanged(string server, long id)
+    {
+        if (id == 0 || (id == Equipment.DofusDbId && string.Equals(ServerName, server, StringComparison.OrdinalIgnoreCase)))
+            _ = InvokeAsync(StateHasChanged);
+    }
+    // A collapsed catalogue row already has the net rune value for this roll.
+    // Avoid loading the inventory and the entire market while the user types.
+    private CrushingResultSummary? PreviewSummary(CrushingResultSummary? ranked, ForgemagingCrushContext reference, double? preview)
+    {
+        if (preview is not { } percent || ranked is not { RuneValue: { } amount } summary) return ranked;
+        var adjusted = amount * percent / CrushingCoefficient.ForCrush(Equipment.Level, reference.CoefficientPercent, reference.Source);
+        return summary with { RuneValue = adjusted, Gain = adjusted - summary.Cost };
+    }
+
     private CrushingItemDetail? _detail;
     private EventCallback EffectiveFocus => EventCallback.Factory.Create(this, () =>
         OverlayServices.GetService<OverlayWorkspaceService>() is not { } overlays ? Task.CompletedTask
@@ -131,7 +154,11 @@
     protected override void OnInitialized()
     {
         _workspace = OverlayServices.GetService<OverlayWorkspaceService>();
-        if (_workspace is not null) _workspace.RollSelectionChanged += RefreshCollapsed;
+        if (_workspace is not null)
+        {
+            _workspace.RollSelectionChanged += RefreshCollapsed;
+            _workspace.CoefficientPreviewChanged += PreviewChanged;
+        }
     }
     private void RefreshCollapsed(string server, long id, OwnedForgemagingEquipment? owned)
     {
@@ -141,7 +168,11 @@
     }
     public void Dispose()
     {
-        if (_workspace is not null) _workspace.RollSelectionChanged -= RefreshCollapsed;
+        if (_workspace is not null)
+        {
+            _workspace.RollSelectionChanged -= RefreshCollapsed;
+            _workspace.CoefficientPreviewChanged -= PreviewChanged;
+        }
     }
     private bool? _initialExpansion;
     private bool _expanded;

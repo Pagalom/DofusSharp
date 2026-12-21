@@ -123,10 +123,11 @@ public sealed class OwnedForgemagingEquipmentTest
             var result = Assert.Single(owned, row => row.Key == key);
             Assert.Null(Assert.Single(owned, row => row.Key != key).Gain);
             Assert.Equal("bank", result.Container);
-            Assert.Equal(313.60, result.Crushing!.Current!.Value, 2);
-            Assert.Equal(607.60, result.Crushing.Target!.Value, 2);
+            const double scale = 1 / (1 + 200 * .00007301888342961738);
+            Assert.Equal(313.60 * scale, result.Crushing!.Current!.Value, 2);
+            Assert.Equal(607.60 * scale, result.Crushing.Target!.Value, 2);
             Assert.Equal(100, result.AcquisitionCost);
-            Assert.Equal(467.60, result.Gain!.Value, 2);
+            Assert.Equal(607.60 * scale - 140, result.Gain!.Value, 2);
 
             var gone = source with { Containers = [inventory with { Items = [untracked] }, bank with { Stale = true }] };
             var otherCopy = Assert.Single(await ForgemagedEquipmentStock.LoadAsync(gone, "A", store, data, null, coefficients, null, true, default));

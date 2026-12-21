@@ -198,6 +198,23 @@ public sealed class ItemEconomicGraphServiceTest
         foreach (var key in normal.Keys) Assert.Equal(normal[key].Price, scoped[key].Price);
     }
 
+    [Theory]
+    [InlineData(CoefficientSource.InGameAutomatic, 819.22)]
+    [InlineData(CoefficientSource.DofocusInitial, 819.22)]
+    [InlineData(CoefficientSource.Manual, 921.61)]
+    public void GraphAndForecastShareTheSameFirstAttempt(CoefficientSource source, double expected)
+    {
+        var observation = new CoefficientObservation { DofusDbId=1, ServerName=Server,
+            CoefficientPercent=921.61, Source=source, ObservedAtUtc=Start };
+        var snapshot = new ItemEconomicGraphSnapshot([], expected - 1, null, 921.61, source, 100, 196, true);
+        var points = ItemEconomicGraphService.Project(snapshot, 2);
+        Assert.Equal(expected, points[1].Coefficient, 7);
+        Assert.Equal(expected, CrushingCoefficient.ForCrush(196, observation), 7);
+        Assert.Equal(1, ItemEconomicGraphService.ForecastProfitableCrushes(196, observation,
+            points[1].NetRuneValue!.Value, expected - 1, 0, [])!.Value.Count);
+        Assert.Equal(921.61, points[0].Coefficient);
+    }
+
     [Fact]
     public void ReciprocalProjectionUsesMeasuredLevelFactorAndKnownOffersThenLastQuote()
     {
@@ -211,7 +228,7 @@ public sealed class ItemEconomicGraphServiceTest
         Assert.Equal(150, points[1].Purchase);
         Assert.Equal(210, points[2].Purchase);
         Assert.Equal(210, points[3].Purchase);
-        Assert.All(points, point => { Assert.Equal(90, point.Craft); Assert.Equal(point.Coefficient, point.NetRuneValue); });
+        Assert.All(points, point => { Assert.Equal(90, point.Craft); Assert.Equal(point.Coefficient, point.NetRuneValue!.Value, 9); });
     }
 
     [Fact]
@@ -221,7 +238,8 @@ public sealed class ItemEconomicGraphServiceTest
         var points = ItemEconomicGraphService.Project(snapshot, 2);
         Assert.Equal(3, points.Count);
         Assert.All(points, point => { Assert.Null(point.Purchase); Assert.Null(point.NetRuneValue); });
-        Assert.True(points[1].Coefficient < points[0].Coefficient);
+        Assert.Equal(100, points[1].Coefficient);
+        Assert.True(points[2].Coefficient < points[1].Coefficient);
         Assert.Empty(ItemEconomicGraphService.Project(snapshot with { CanCrush = false }, 3));
         Assert.Empty(ItemEconomicGraphService.Project(snapshot with { CoefficientPercent = double.NaN }, 3));
     }
@@ -271,7 +289,7 @@ public sealed class ItemEconomicGraphServiceTest
         {
             var market = await scope.ServiceProvider.GetRequiredService<ForgemagingDataService>().GetRuneMarketAsync(Server, default);
             var estimate = ForgemagingCrushAssessment.EstimateRoll(100, request.Roll, market.Runes,
-                new(100, null) { Source = CoefficientSource.InGameAutomatic, ResalePrices = market.ResalePrices });
+                new(100, null) { Source = CoefficientSource.Unknown, ResalePrices = market.ResalePrices });
             Assert.Equal(estimate.Best!.Value, snapshot.NetRuneValueAt100);
             var focus = await service.LoadAsync(request with { Choice = new CrushingFocusChoice(Characteristic.Strength) });
             var standard = await service.LoadAsync(request with { Choice = new CrushingFocusChoice(null) });

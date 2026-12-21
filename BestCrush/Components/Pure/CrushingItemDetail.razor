@@ -23,7 +23,7 @@
         @if (ShowOverview)
         {
         <dl class="crush-sheet-numbers">
-            <div class="crush-sheet-coefficient"><dt>Coefficient</dt><dd><CoefficientValue ItemName="@Equipment.Name" Value="_data?.Market.Context.CoefficientPercent" ObservedAtUtc="_data?.Market.Context.ObservedAtUtc" Source="_data?.Market.Context.Source" /> <CrushMultiplier Level="Equipment.Level" Percent="_data?.Market.Context.CoefficientPercent" Source="_data?.Market.Context.Source" /></dd></div>
+            <div class="crush-sheet-coefficient"><dt>Coefficient</dt><dd><CoefficientValue Level="Equipment.Level" ItemName="@Equipment.Name" Value="_data?.Market.Context.CoefficientPercent" ObservedAtUtc="_data?.Market.Context.ObservedAtUtc" Source="_data?.Market.Context.Source" /> <CrushMultiplier Level="Equipment.Level" Percent="_data?.Market.Context.CoefficientPercent" Source="_data?.Market.Context.Source" /></dd></div>
         </dl>
         }
     </div>
@@ -55,7 +55,6 @@
     }
     @if (_data is not null && _roll is { } lines && _estimate is { } estimate)
     {
-        var activeFocus = _choice is { } selectedFocus ? selectedFocus.Stat : estimate.Best?.Focus;
         var standardSelected = _choice is { Stat: null };
         var standardLabel = standardSelected ? "Revenir au meilleur rendement" : "Choisir sans focus";
         <div class="crush-sheet-table">
@@ -76,7 +75,6 @@
                             </span>
                         }
                     </th><th scope="col" rowspan="2">Rune</th>
-                    <th scope="col" rowspan="2" title="Multiplicateur selon le focus sélectionné">×</th>
                     <th scope="col" rowspan="2">Prix / unité</th>
                     <th scope="colgroup" colspan="2">Sans focus</th><th scope="colgroup" colspan="2">Avec focus</th></tr>
                     <tr><th scope="col">Runes</th><th scope="col">Kamas</th><th scope="col">Runes</th><th scope="col">Kamas</th></tr>
@@ -108,8 +106,6 @@
                                 }
                                 else { <span class="crush-dim">—</span> }
                             </td>
-                            <td><CrushMultiplier Level="Equipment.Level" Percent="_data.Market.Context.CoefficientPercent" Source="_data.Market.Context.Source"
-                                                 Stat="row.Stat" Focus="activeFocus" /></td>
                             <td>@(row.UnitPrice is {} unitPrice ? $"{unitPrice:#,0.####} K" : "—")</td>
                             <td class="crush-count">@Quantity(row.StandardQuantity)</td>
                             <td>
@@ -132,7 +128,7 @@
                         </tr>
                     }
                 </tbody>
-                <tfoot><tr><th scope="row" colspan="6">Total kamas sans focus</th>
+                <tfoot><tr><th scope="row" colspan="5">Total kamas sans focus</th>
                     <td>
                         <button type="button" class="crush-choice @(estimate.Best is { Focus: null } ? "crush-best" : null)"
                                 disabled="@(!standardSelected && estimate.StandardTotal is null)" aria-pressed="@(standardSelected ? "true" : "false")"

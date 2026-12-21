@@ -2,7 +2,7 @@
 @using BestCrush.Domain.Services
 
 <span class="crush-multiplier @(Unknown ? "unknown" : Source == CoefficientSource.DofocusInitial ? "dofocus" : null)"
-      title="@(Unknown ? "INCONNUE" : Source == CoefficientSource.DofocusInitial ? "Dofocus" : null)">@Text</span>
+      title="@(IncludePercent ? CoefficientValue.Tooltip(Percent, Source, ObservedAtUtc) : Unknown ? "INCONNUE" : Source == CoefficientSource.DofocusInitial ? "Dofocus" : null)">@Text</span>
 
 @code {
     [Parameter, EditorRequired] public int Level { get; set; }
@@ -10,6 +10,7 @@
     [Parameter] public CoefficientSource? Source { get; set; }
     [Parameter] public Characteristic? Stat { get; set; }
     [Parameter] public Characteristic? Focus { get; set; }
+    [Parameter] public DateTime? ObservedAtUtc { get; set; }
     [Parameter] public bool IncludePercent { get; set; }
 
     private bool Unknown => CrushingCoefficient.IsUnknown(Percent, Source);
@@ -24,7 +25,7 @@
                 : Math.Round(value, 2, MidpointRounding.AwayFromZero).ToString("0.00");
             string label = Unknown ? $"[×{number}]" : $"×{number}";
             if (!IncludePercent) return label;
-            return Unknown ? $"[100 %] · {label}" : $"{Percent:0.##} % · {label}";
+            return $"{CoefficientValue.Label(Level, Percent, Source)} · {label}";
         }
     }
 }

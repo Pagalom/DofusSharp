@@ -4,6 +4,8 @@
 .popup-shell .runes-table td{padding-top:7px;padding-bottom:7px}
 .popup-shell .runes-table th{padding-bottom:8px;top:-10px}
 .popup-shell .runes-table .value-button{padding:4px}
+.crush-total-label { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 6px; }
+.crush-rate { display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap; }
 
 .fm-view-switch { display:flex; gap:12px; margin:5px 0; }
 .fm-view-switch button { padding:4px 2px; color:var(--muted); border-bottom:2px solid transparent; }

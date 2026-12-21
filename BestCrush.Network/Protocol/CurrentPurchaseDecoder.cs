@@ -58,6 +58,10 @@ public static class CurrentPurchaseDecoder
         return row is null ? null : new(row.ItemId, [row]);
     }
 
+    // A quoted offer may include effects. Only the exact offer and lot are usable
+    // for matching a purchase. Do not write this as a public minimum.
+    public static MarketOffer? DecodePurchaseLadder(byte[] body) => DecodeMarketRow(body, allowEffects: true);
+
     // One equipment jet, never a market-wide minimum. Its optional effects
     // are repeated field 5 after ingress normalization.
     public static MarketOffer? DecodeEquipmentOffer(byte[] body)

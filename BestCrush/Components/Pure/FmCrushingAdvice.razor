@@ -26,7 +26,19 @@
             <span class="fm-best" title="@($"Coût de la rune · {Money(step.Rune.UnitPrice)}")">
                 <img src="@(step.Rune.IconId is > 0 ? $"img/runes/{step.Rune.IconId}.png" : "img/runes/unknown.svg")"
                     alt="" width="24" height="24" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
-                <strong>@step.Rune.Name</strong>
+                @if (Plan.Suggestions.Count > 0)
+                {
+                    <span class="fm-rune-selector">
+                        <strong>@step.Rune.Name</strong><i class="bi bi-chevron-down" aria-hidden="true"></i>
+                        <select aria-label="Conseils de forgemagie" value="@step.Rune.Id" @onchange="SelectRune">
+                            @foreach (var suggestion in Plan.Suggestions)
+                            {
+                                <option @key="suggestion.Rune.Id" value="@suggestion.Rune.Id">@Option(suggestion)</option>
+                            }
+                        </select>
+                    </span>
+                }
+                else { <strong>@step.Rune.Name</strong> }
                 <CrushMultiplier Level="Session.Level" Percent="Plan.CoefficientPercent" Source="Plan.Source"
                                  Stat="step.Rune.Characteristic" Focus="step.OnCriticalSuccess.Focus" />
             </span>
@@ -61,6 +73,14 @@
     [Parameter, EditorRequired] public CrushingPreparationPlan Plan { get; set; } = null!;
     [Parameter] public CrushingFocusChoice? Choice { get; set; }
     [Parameter] public EventCallback<CrushingFocusChoice?> ChoiceChanged { get; set; }
+    [Parameter] public EventCallback<long> RuneChanged { get; set; }
+    private Task SelectRune(ChangeEventArgs args) => long.TryParse(args.Value?.ToString(), out var id)
+        ? RuneChanged.InvokeAsync(id) : Task.CompletedTask;
+    private string Option(CrushingPreparationStep step)
+    {
+        var focus = Choice is null ? $" · {FocusLabel(step.OnCriticalSuccess.Focus)}" : "";
+        return $"{step.Rune.Name}{focus} · {step.Odds.Success * 100:0.#} % · +{Money(step.EstimatedNetGain)}";
+    }
     [Parameter] public bool Compact { get; set; }
 
     private string Selected => Choice is null ? "auto" : Choice.Value.Stat?.ToString() ?? "none";

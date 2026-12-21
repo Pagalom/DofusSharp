@@ -4,7 +4,7 @@
     @if(ChildContent is not null){@ChildContent}
     else{<i class="bi @Icon freshness-icon @Tone" aria-label="@Label"></i>}
     @if(_hovered && ShowTooltip && !string.IsNullOrEmpty(Label))
-    {<span class="freshness-tip" role="tooltip" style="left:clamp(6px,@(_x)px,calc(100vw - 160px));top:min(@(_y)px,calc(100vh - 34px))">@Label</span>}
+    {<span class="freshness-tip @(WideTooltip ? "wide" : null)" role="tooltip" style="left:clamp(6px,@(_x)px,calc(100vw - @(WideTooltip ? 294 : 160)px));top:min(@(_y)px,calc(100vh - @(WideTooltip ? 48 : 34)px))">@Label</span>}
 </span>
 @code {
     [Parameter] public DataFreshness? Freshness {get;set;}
@@ -12,6 +12,7 @@
     [Parameter] public string? LabelOverride {get;set;}
     [Parameter] public bool IsDofocus {get;set;}
     [Parameter] public bool IsUnknown {get;set;}
+    [Parameter] public bool WideTooltip {get;set;}
     [Parameter] public bool ShowTooltip {get;set;}=true;
     [Parameter] public RenderFragment? ChildContent {get;set;}
     private bool _hovered;

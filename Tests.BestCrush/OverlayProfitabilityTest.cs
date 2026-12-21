@@ -90,10 +90,10 @@ public sealed class OverlayProfitabilityTest
             PurchaseOffers = [100, 800, 900]
         };
 
-        Assert.Equal(new ProfitableCrushForecast(7, false, 903), snapshot.CrushForecast(OverlayRoute.PurchaseCrush, null));
-        Assert.Equal(new ProfitableCrushForecast(7, false, 903), (snapshot with { Purchase = null }).CrushForecast(OverlayRoute.PurchaseCrush, null));
-        Assert.Equal(new ProfitableCrushForecast(16, false, 850), snapshot.CrushForecast(OverlayRoute.CraftCrush, null));
-        Assert.True(snapshot.CrushForecast(OverlayRoute.CraftCrush, Characteristic.Strength)?.Count > 16);
+        Assert.Equal(new ProfitableCrushForecast(8, false, 904), snapshot.CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Equal(new ProfitableCrushForecast(8, false, 904), (snapshot with { Purchase = null }).CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Equal(new ProfitableCrushForecast(17, false, 851), snapshot.CrushForecast(OverlayRoute.CraftCrush, null));
+        Assert.True(snapshot.CrushForecast(OverlayRoute.CraftCrush, Characteristic.Strength)?.Count > 17);
         Assert.Null(snapshot.CrushForecast(OverlayRoute.CraftSale, null));
     }
 
@@ -106,7 +106,8 @@ public sealed class OverlayProfitabilityTest
             FmCost = 100
         };
 
-        Assert.Equal(new ProfitableCrushForecast(0, false, 843), snapshot.CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Equal(new ProfitableCrushForecast(1, false, 849), (snapshot with { Purchase = 849 }).CrushForecast(OverlayRoute.PurchaseCrush, null));
+        Assert.Equal(new ProfitableCrushForecast(0, false, 849), snapshot.CrushForecast(OverlayRoute.PurchaseCrush, null));
         Assert.Equal(new ProfitableCrushForecast(0, false, null), (snapshot with { FmCost = 950 }).CrushForecast(OverlayRoute.PurchaseCrush, null));
         Assert.Null(snapshot.CrushForecast(OverlayRoute.PurchaseCrush, Characteristic.Intelligence));
         Assert.Null((snapshot with { Purchase = null }).CrushForecast(OverlayRoute.PurchaseCrush, null));

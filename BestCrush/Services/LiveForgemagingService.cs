@@ -42,6 +42,7 @@ public sealed class LiveForgemagingService : IDisposable
     private long _generation, _epoch = -1, _connection, _activation;
     private NetworkCaptureLease? _flowLease;
     private bool _syntheticReplay;
+    private (DofusClientWindowKey? Window, NetworkCaptureLease Lease, long Epoch, long Connection)? _openedWorkshop;
     private ulong _targetUid, _putUid;
     private ForgemagingWorkshopTracker? _tracker;
     private bool _isLoading;
@@ -123,6 +124,22 @@ public sealed class LiveForgemagingService : IDisposable
         }
         Changed?.Invoke();
     }
+    // A recommendation is tied to one snapshot of the roll, prices and sink.
+    // Replacing that snapshot automatically returns the selection to its best step.
+    public void ChooseCrushingRune(CrushingPreparationPlan displayed, long runeId)
+    {
+        lock (_sync)
+        {
+            if (_tracker is null || _isLoading || _window != _clients.SelectedClient?.Key ||
+                _flowLease is not { } lease || !_servers.IsCaptureLeaseActive(lease) ||
+                _advice is not { IsValueCreated: true } current || !ReferenceEquals(current.Value, displayed)) return;
+            var selected = displayed.SelectRune(runeId);
+            if (ReferenceEquals(selected, displayed)) return;
+            _advice = new(() => selected);
+        }
+        Changed?.Invoke();
+    }
+
     public void ChooseCrushingFocus(string? recording, CrushingFocusChoice? choice)
     {
         lock (_sync)
@@ -139,12 +156,12 @@ public sealed class LiveForgemagingService : IDisposable
 
     public void Stop()
     {
-        lock (_sync) { _generation++; _window = null; ResetFlow(); }
+        lock (_sync) { _generation++; _window = null; _openedWorkshop = null; ResetFlow(); }
         Changed?.Invoke();
     }
     public void ClearLive()
     {
-        lock (_sync) { _generation++; ResetFlow(); _status = "Capture interrompue. Rouvrez l’atelier pour reprendre le suivi."; }
+        lock (_sync) { _generation++; _openedWorkshop = null; ResetFlow(); _status = "Capture interrompue. Rouvrez l’atelier pour reprendre le suivi."; }
         Changed?.Invoke();
     }
     private void ResetFlow()
@@ -191,6 +208,19 @@ public sealed class LiveForgemagingService : IDisposable
         lock (_sync)
         {
             if (!ValidCandidate(message) || message.CaptureLease is not { } lease) return;
+            if (message.Direction == "S→C")
+            {
+                // Both the crusher and FM use jys/kch, even with the same job ID.
+                // Match the opening in arrival order, before the async consumer can lag behind.
+                var flow = (message.CandidateWindow, lease, message.CaptureEpoch, message.ConnectionId);
+                if (message.Key == "jyz")
+                    _openedWorkshop = LiveForgemagingProtocol.Scalar(LiveForgemagingProtocol.Fields(message.Body), 1) is > 0 ? flow : null;
+                else if (message.Key == "kbr" && _openedWorkshop == flow)
+                    _openedWorkshop = null;
+                else if (message.Key == "kch" && _openedWorkshop != flow &&
+                         !LiveForgemagingProtocol.HasExplicitSink(message.Body))
+                    return;
+            }
             if (_window != message.CandidateWindow || !string.Equals(_server, lease.ServerName, StringComparison.OrdinalIgnoreCase) ||
                 (_flowLease is { } previousLease && previousLease != lease))
             {

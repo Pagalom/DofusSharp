@@ -2,12 +2,12 @@
 @using BestCrush.Components.Pages
 
 <div class="crush-estimates">
-    <span title="@(Reconstructed || Detail?.Initial?.Reconstructed == true ? "Reconstituée au coefficient précédent" : "Estimation avant concassage")">Initiale@(Reconstructed || Detail?.Initial?.Reconstructed == true ? " *" : "")</span>
-    <span class="basis" title="@InitialBasis">@InitialBasis</span>
+    <span title="@(Reconstructed || Detail?.Initial?.Reconstructed == true ? "Estimation initiale reconstituée" : "Estimation avant concassage")">Initiale@(Reconstructed || Detail?.Initial?.Reconstructed == true ? " *" : "")</span>
+    <span class="basis" title="@(InitialBasis.Length > 0 ? $"Coefficient estimé · {InitialBasis}" : null)">@InitialBasis</span>
     <strong>@Money(InitialValue)</strong>
     <small class="@Tone(Gain - InitialValue)" title="Gain réel moins estimation initiale">@Delta(Gain - InitialValue)</small>
     <span title="@(IsLegacy ? "Ancienne estimation, focus utilisé non enregistré" : "Estimation au coefficient observé")">@(IsLegacy ? "Historique" : "Recalculée")</span>
-    <span class="basis" title="@ActualBasis">@ActualBasis</span>
+    <span class="basis" title="@(ActualBasis.Length > 0 ? $"Coefficient réel · {ActualBasis}" : null)">@ActualBasis</span>
     <strong>@Money(ActualValue)</strong>
     <small class="@Tone(Gain - ActualValue)" title="Gain réel moins estimation au coefficient observé">@Delta(Gain - ActualValue)</small>
 </div>
@@ -24,8 +24,19 @@
     private double? ActualValue => Detail?.EstimatedValue ?? RecalculatedTotal;
     private bool IsLegacy => Legacy || Detail?.FocusEvidence == CrushFocusEvidence.Legacy;
     private static string Focus(Characteristic? stat) => stat is { } s ? ForgemagingWorkspace.StatName(s) : "Sans focus";
-    private string InitialBasis => Detail?.Initial is { } quote
-        ? $"{(quote.Source == CoefficientSource.Unknown ? "[100 %]" : $"{quote.CoefficientPercent:0.##} %")} · {Focus(quote.Focus)}" : "";
+    private string InitialBasis
+    {
+        get
+        {
+            var quote = Detail?.Initial;
+            var prediction = Detail?.PredictedCoefficient;
+            if ((prediction?.Percent ?? quote?.CoefficientPercent) is not double percent) return "";
+            var source = prediction?.Source ?? quote!.Source;
+            var label = source == CoefficientSource.Unknown ? $"[{percent:0.##} %]" :
+                prediction is null || source == CoefficientSource.Manual ? $"{percent:0.##} %" : $"~{percent:0.##} %";
+            return quote is null ? label : $"{label} · {Focus(quote.Focus)}";
+        }
+    }
     private string ActualBasis => Detail is null || Coefficient is not > 0 ? "" :
         $"{Coefficient:0.##} % · {(Detail.FocusEvidence is CrushFocusEvidence.Legacy or CrushFocusEvidence.Unknown ? "Focus inconnu" : Focus(Detail.EstimatedFocus))}";
     private static string Money(double? amount) => amount is { } value ? $"{value:N0} K" : "—";

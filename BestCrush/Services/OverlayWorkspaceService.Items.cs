@@ -43,7 +43,7 @@ public sealed partial class OverlayWorkspaceService
             _instanceIdentity != ForgemagedEquipmentStock.InstanceKey(lease.ServerName, (long)item.ItemId, item.ItemUid) ||
             value.Scenario(Selection.Focus) is not { } scenario || !ProfitabilityOverlaySnapshot.FullyPriced(scenario))
             return null;
-        return new(scenario.AdjustedRuneValue, scenario.Coefficient.CoefficientPercent,
+        return new(scenario.AdjustedRuneValue, CrushingCoefficient.ForCrush(value.Item.Level, scenario.Coefficient),
             scenario.Coefficient.Source, scenario.FocusedCharacteristic);
     }
 
@@ -57,6 +57,7 @@ public sealed partial class OverlayWorkspaceService
                 ForgemagedEquipmentStock.InstanceKey(lease.ServerName, line.EquipmentDofusDbId, item.ItemUid) == _instanceIdentity))) return;
         _wasCrushed = true;
         Profitability = Profitability with { WasCrushed = true };
+        PreviewCoefficient(lease.ServerName, Profitability.Item.DofusDbId, null);
         Notify();
     }
 
@@ -118,11 +119,12 @@ public sealed partial class OverlayWorkspaceService
         var crush=services.GetRequiredService<CrushService>();
         var settings=services.GetRequiredService<IBestCrushSettingsProvider>();
         var scenarios=result.Scenarios.ToList();
+        double multiplier = CrushingCoefficient.ForCrush(result.Equipment.Level, coefficient) / 100;
         foreach(var focus in new Characteristic?[]{null}.Concat(roll.Where(line=>line.Value>0 && CrushingFocusRules.CanFocus(result.Equipment,line.Key)).Select(line=>(Characteristic?)line.Key)))
         {
             if(scenarios.Any(s=>s.FocusedCharacteristic==focus))continue;
-            var runes=focus is { } stat?crush.GetFocusedCrushResult(new(roll),stat,result.Equipment.Level,coefficient.CoefficientPercent/100):
-                crush.GetCrushResult(new(roll),result.Equipment.Level,coefficient.CoefficientPercent/100);
+            var runes=focus is { } stat?crush.GetFocusedCrushResult(new(roll),stat,result.Equipment.Level,multiplier):
+                crush.GetCrushResult(new(roll),result.Equipment.Level,multiplier);
             Dictionary<Rune,MarketValueResult> values=[];
             foreach(var rune in runes)
                 if(pricing.CalculateValue(rune.Key.DofusDbId,rune.Value,context.RunePrices) is { } value)values[rune.Key]=value;

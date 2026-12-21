@@ -5,7 +5,7 @@
         <div class="food-summary-heading"><span>@(SkippedCount==0 ? "Meilleure ressource à utiliser :" : "Ressource sélectionnée :")</span><i class="bi bi-hourglass-split @(Loading ? null : "is-idle")" aria-hidden="true" title="Calcul en cours"></i></div>
         <div class="food-summary-row @(Loading ? "is-loading" : null)" title="@PriceTooltip">
             <span class="food-artwork">
-                @if(_displayed is {} image){<StockItemArtwork Stock="Stock" ItemId="image.Food.Id"><TradeItemImage Name="@image.Food.Name" ItemId="image.Food.Id" IconId="image.Food.IconId" Tooltip="@PriceTooltip" Size="36" /></StockItemArtwork>}
+                @if(_displayed is {} image){<TradeItemImage @key="image.Food.Id" Stock="Stock" InlineStock="true" Name="@image.Food.Name" ItemId="image.Food.Id" IconId="image.Food.IconId" Tooltip="@PriceTooltip" Size="36" />}
                 else{<i class="bi bi-box" aria-hidden="true"></i>}
             </span>
             <div class="food-description">

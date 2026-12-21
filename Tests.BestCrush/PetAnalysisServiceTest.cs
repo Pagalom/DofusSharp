@@ -102,7 +102,7 @@ public sealed class PetAnalysisServiceTest
     }
 
     [Fact]
-    public void FoodArrowsGoForwardAndBackwardAndStockModeDoesNotEraseInventory()
+    public void FoodNavigationNeverDeductsOrErasesInventory()
     {
         var preferences=new PetFoodPreferences();int changes=0;preferences.Changed+=()=>changes++;
         preferences.Skip(10);var first=preferences.Selection;
@@ -111,11 +111,15 @@ public sealed class PetAnalysisServiceTest
         preferences.Previous();Assert.Empty(preferences.Selection.Skipped);preferences.Previous();
         Assert.Contains(10,first.Skipped); // Older snapshots remain immutable during an analysis.
         var inventory=new Dictionary<long,BigInteger>{{10,5},{20,7}};
-        preferences.SetUseStocks(false);Assert.Empty(preferences.Selection.PlanningStock(inventory));
+        Assert.Empty(preferences.Selection.PlanningStock(inventory));
+        preferences.Skip(10);
+        Assert.Equal(new long[]{10},preferences.Selection.Skipped);
+        Assert.Empty(preferences.Selection.PlanningStock(inventory));
+        preferences.Reset();
+        Assert.Empty(preferences.Selection.Skipped);
+        Assert.False(preferences.Selection.UseStocks);
         Assert.Equal(5,inventory[10]);
-        preferences.SetUseStocks(true);preferences.Skip(10);
-        Assert.Equal(new long[]{20},preferences.Selection.PlanningStock(inventory).Keys);
-        preferences.Reset();Assert.Empty(preferences.Selection.Skipped);Assert.True(preferences.Selection.UseStocks);
-        Assert.Equal(8,changes);
+        Assert.Equal(7,inventory[20]);
+        Assert.Equal(6,changes);
     }
 }

@@ -13,8 +13,15 @@ public enum PreparationStatus { Continue, Stop, Budget, Incomplete, InvalidFocus
 public sealed record CrushingPreparationPlan(ForgemagingCrushValue? Current, CrushingPreparationStep? Next,
     string? StopReason, IReadOnlyList<string> Notices)
 {
+    public IReadOnlyList<CrushingPreparationStep> Suggestions { get; init; } = [];
+
+    public CrushingPreparationPlan SelectRune(long runeId) =>
+        Suggestions.FirstOrDefault(s => s.Rune.Id == runeId) is { } step && Next != step
+            ? this with { Next = step } : this;
+
     public PreparationStatus Status { get; init; }
     public double? CoefficientPercent { get; init; }
+    public DateTime? ObservedAtUtc { get; init; }
     public CoefficientSource? Source { get; init; }
     public bool AssumedCoefficient => CrushingCoefficient.IsUnknown(CoefficientPercent, Source);
     public IReadOnlyDictionary<long, ForgemagingOdds>? OddsByRune { get; init; }
@@ -33,7 +40,7 @@ public static class CrushingPreparationPlanner
     {
         Dictionary<long, ForgemagingOdds> oddsByRune = [];
         CrushingPreparationPlan Halt(PreparationStatus status, string reason, ForgemagingCrushValue? current = null) =>
-            new(current, null, reason, []) { Status = status, CoefficientPercent = context?.CoefficientPercent, Source = context?.Source, OddsByRune = oddsByRune };
+            new(current, null, reason, []) { Status = status, CoefficientPercent = context?.CoefficientPercent, Source = context?.Source, ObservedAtUtc = context?.ObservedAtUtc, OddsByRune = oddsByRune };
 
         if (ForgemagingPlanner.ValidateObservedRoll(session) is { } error)
             return Halt(PreparationStatus.Incomplete, error);
@@ -52,14 +59,15 @@ public static class CrushingPreparationPlanner
         if (remaining.HasValue && session.UnpricedAttempts > 0)
             return Halt(PreparationStatus.Incomplete, "Budget restant inconnu", baseline);
 
-        double coefficient = CrushingCoefficient.Percent(context?.CoefficientPercent, context?.Source) / 100;
+        double coefficient = CrushingCoefficient.ForCrush(session.Level, context?.CoefficientPercent, context?.Source) / 100;
         var lines = session.Lines.ToDictionary(l => l.Characteristic);
         var units = runes.Where(r => CrushingFocusRules.IsFilterRune(r.Name))
             .GroupBy(r => r.Characteristic).ToDictionary(g => g.Key, g => context is null ? 0 :
                 RuneMarketRanking.Quote(g.Min(r => r.Id), context.ResalePrices)?.UnitPrice ?? 0);
 
         bool missing = choice is null && estimate.Missing.Count > 0, overBudget = false, evaluated = false;
-        CrushingPreparationStep? best = null;
+        // In auto mode retain just the best focus per rune so the menu offers distinct attempts.
+        Dictionary<long, CrushingPreparationStep> candidates = [];
         // An exo need not already be present. Its success odds and limits do
         // not depend on the crushing focus, so compute them only once.
         List<(ForgemagingRune Rune, int Before, ForgemagingOdds Odds)> attempts = [];
@@ -124,13 +132,15 @@ public static class CrushingPreparationPlanner
                     odds.Neutral * (increase - damage) - odds.Failure * damage) / 100 - price;
                 if (!double.IsFinite(net) || net <= 0) continue;
                 if (price > remaining) { overBudget = true; continue; }
-                if (best is not null && (net, odds.Critical, -rune.Id).CompareTo(
-                        (best.EstimatedNetGain, best.Odds.Critical, -best.Rune.Id)) <= 0) continue;
-                best = new(rune, odds, new(mode.Focus, mode.Value + increase), net,
+                if (candidates.TryGetValue(rune.Id, out var previous) && previous.EstimatedNetGain >= net) continue;
+                candidates[rune.Id] = new(rune, odds, new(mode.Focus, mode.Value + increase), net,
                     extraWeight == 0 && uncovered <= 1e-9) { EstimatedLossOnNonCritical = damage };
             }
         }
 
+        var suggestions = candidates.Values.OrderByDescending(step => step.EstimatedNetGain)
+            .ThenByDescending(step => step.Odds.Critical).ThenBy(step => step.Rune.Id).Take(10).ToArray();
+        var best = suggestions.FirstOrDefault();
         if (best is null && !evaluated && missing)
             return Halt(PreparationStatus.Incomplete, "Prix de runes incomplets", baseline);
         var status = best is not null ? PreparationStatus.Continue :
@@ -142,6 +152,6 @@ public static class CrushingPreparationPlanner
             _ => null
         };
         return new(baseline, best, reason, missing ? ["Prix de runes incomplets"] : [])
-            { Status = status, CoefficientPercent = context?.CoefficientPercent, Source = context?.Source, OddsByRune = oddsByRune };
+            { Suggestions = suggestions, Status = status, CoefficientPercent = context?.CoefficientPercent, Source = context?.Source, ObservedAtUtc = context?.ObservedAtUtc, OddsByRune = oddsByRune };
     }
 }

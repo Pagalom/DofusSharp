@@ -63,6 +63,9 @@ internal static class LiveForgemagingProtocol
         }
         return decoded;
     }
+    // A real zero pool is also evidence of FM when capture starts mid-workshop.
+    internal static bool HasExplicitSink(byte[] body) => Float(Fields(body), 2).HasValue;
+
     // Observed on Pagalom / 3.7.13.17: workshop item, absolute pool, job id.
     internal static (ForgemagingWireItem Item, double Sink)? WorkshopItem(byte[] body)
     {
@@ -72,8 +75,8 @@ internal static class LiveForgemagingProtocol
         var provenance = root?.Where(field => field.Number == 13).ToArray();
         bool ingress = provenance is { Length: > 0 };
         if (ingress && Scalar(root, 13) != item.Uid) return null;
-        // The new non-optional protobuf float omits its default zero. The UID
-        // marker identifies the verified 3.8 schema; legacy packets keep their gate.
+        // The live service checks workshop context before accepting an implicit zero.
+        // The UID alone identifies the 3.8 schema, not the type of workshop.
         double? sink = root!.Any(field => field.Number == 2) ? Float(root, 2) : ingress ? 0 : null;
         return sink is { } value ? (item, Math.Round(value, 4)) : null;
     }

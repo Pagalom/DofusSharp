@@ -56,7 +56,7 @@
                             <h2>@session.ItemName</h2>
                             <div class="fm-muted">Niv. @session.Level
                                 @if (paused) { <i class="bi bi-pause-circle" title="Dernière FM"></i> }
-                                else { <text> · </text><CrushMultiplier Level="session.Level" Percent="_view?.Crushing?.CoefficientPercent" Source="_view?.Crushing?.Source" IncludePercent="true" /> }
+                                else { <text> · </text><CrushMultiplier Level="session.Level" Percent="_view?.Crushing?.CoefficientPercent" Source="_view?.Crushing?.Source" ObservedAtUtc="_view?.Crushing?.ObservedAtUtc" IncludePercent="true" /> }
                             </div>
                             <div class="fm-muted">Dépensé <strong class="fm-spent">@(receipt.Unpriced == 0 ? Money(receipt.KnownCost) : receipt.Unpriced == receipt.Count ? "—" : "≥ " + Money(receipt.KnownCost))</strong></div>
                             @if (session.UnpricedAttempts > 0)
@@ -91,7 +91,7 @@
                 </div>
                 @if (_prepareCrushing && _crushPlan is { } plan)
                 {
-                    <FmCrushingAdvice Session="session" Plan="plan" Choice="_view?.CrushFocus" ChoiceChanged="SelectCrushFocus" />
+                    <FmCrushingAdvice Session="session" Plan="plan" Choice="_view?.CrushFocus" ChoiceChanged="SelectCrushFocus" RuneChanged="id => _live?.ChooseCrushingRune(plan, id)" />
                 }
                 }
                 <div class="fm-columns @(paused ? "paused" : null)">

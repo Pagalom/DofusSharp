@@ -14,7 +14,7 @@ namespace Tests.BestCrush;
 public sealed class PetOpportunityServiceTest
 {
     [Fact]
-    public async Task CompleteLiveInventoryAndBankFeedThePlanButArchivesAndOtherServersDoNot()
+    public async Task LiveInventoryAndBankStayVisibleWithoutReducingFoodCostsOrLeakingAcrossServers()
     {
         string folder=Path.Combine(Path.GetTempPath(),"pet-service-"+Guid.NewGuid());
         Directory.CreateDirectory(folder);
@@ -59,21 +59,23 @@ public sealed class PetOpportunityServiceTest
             var pet=Assert.Single(report.Owned);
             Assert.Equal(0,pet.Owned!.Reading!.Level);
             Assert.Equal(23,pet.Best!.Level);
-            Assert.Equal(3,pet.Best.Nutrition.StockConsumed[1796]);
-            Assert.Equal(12,pet.Best.Nutrition.CashRequired);
-            Assert.Equal(3,pet.Best.Nutrition.StockValue);
-            Assert.Equal(385,pet.Best.Margin); // 499 - 99 - 12 - 3.
-            foodPreferences.SetUseStocks(false);
-            var withoutStock=(await service.LoadAsync(window,"A",default))!;
-            var purchasedFood=Assert.Single(withoutStock.Owned).Best!.Nutrition;
-            Assert.Empty(purchasedFood.StockConsumed);Assert.Equal(18,purchasedFood.CashRequired);
-            Assert.Equal(1,withoutStock.Inventory[1796]);Assert.Equal(2,withoutStock.Bank[1796]);
+            Assert.Equal(1,report.Inventory[1796]);
+            Assert.Equal(2,report.Bank[1796]);
+            Assert.Empty(pet.Best.Nutrition.StockConsumed);
+            Assert.Equal(18,pet.Best.Nutrition.CashRequired);
+            Assert.Equal(0,pet.Best.Nutrition.StockValue);
+            Assert.Equal(382,pet.Best.Margin); // 499 - 99 - 18.
             foodPreferences.Skip(1796);
             var skipped=(await service.LoadAsync(window,"A",default))!;
             Assert.Equal(0,Assert.Single(skipped.Owned).Best!.Level);Assert.Null(skipped.BestFoodValue);
             foodPreferences.Previous();foodPreferences.SetUseStocks(true);
             var restored=(await service.LoadAsync(window,"A",default))!;
-            Assert.Equal(3,Assert.Single(restored.Owned).Best!.Nutrition.StockConsumed[1796]);
+            var restoredPlan=Assert.Single(restored.Owned).Best!;
+            Assert.Equal(23,restoredPlan.Level);
+            Assert.Empty(restoredPlan.Nutrition.StockConsumed);
+            Assert.Equal(18,restoredPlan.Nutrition.CashRequired);
+            Assert.Equal(1,restored.Inventory[1796]);
+            Assert.Equal(2,restored.Bank[1796]);
             var other=(await service.LoadAsync(window,"B",default))!;
             Assert.Empty(other.Owned);Assert.False(other.InventoryKnown);Assert.False(other.BankKnown);
             stock.ClearLive();

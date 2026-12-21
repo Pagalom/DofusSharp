@@ -65,7 +65,7 @@ public static class ForgemagingCrushAssessment
         var basicRunes = runes.Where(r => CrushingFocusRules.IsFilterRune(r.Name))
             .GroupBy(r => r.Characteristic).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Id).First());
         var observations = context?.ResalePrices ?? new Dictionary<(long, int), MarketPriceObservation>();
-        double? coefficient = CrushingCoefficient.Percent(context?.CoefficientPercent,context?.Source) / 100;
+        double? coefficient = CrushingCoefficient.ForCrush(level, context?.CoefficientPercent, context?.Source) / 100;
         var weights = lines.ToDictionary(line => line.Characteristic, line => line.CrushingValue is > 0 and double value
             ? CrushService.GetCrushWeight(line.Characteristic, value, level) : 0);
         double totalWeight = weights.Values.Sum();

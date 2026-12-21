@@ -18,6 +18,38 @@ public sealed class OverlayPresentationTest
         null!,null!,new MarketDataChangeNotifier(),NullLogger<OverlayWorkspaceService>.Instance);
     private static void RegisterWindow(OverlayWindowsService host,OverlayWindowView window)=>
         ((Dictionary<string,OverlayWindowView>)typeof(OverlayWindowsService).GetField("_windows",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(host)!).Add(window.Id,window);
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FmMenuShowsTheSelectedSuggestionAndItsNetGain(bool compact)
+    {
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var session = new ForgemagingSession { Level = 100, Sink = 25,
+            Lines = [new() { Characteristic = Characteristic.Strength, Minimum = 1, Maximum = 50, Current = 10 }] };
+        var first = new CrushingPreparationStep(new(1, "Rune Fo", Characteristic.Strength, 1, 25),
+            new(20, 50, 30, "Naturel"), new(null, 500), 75, true);
+        var second = new CrushingPreparationStep(new(2, "Rune Pa Fo", Characteristic.Strength, 3, 60),
+            new(15, 40, 45, "Naturel"), new(Characteristic.Strength, 650), 42, true);
+        var plan = new CrushingPreparationPlan(new(null, 300), first, null, []) { Suggestions = [first, second] };
+        Task<string> Render(CrushingPreparationPlan displayed) => renderer.Dispatcher.InvokeAsync(async () => WebUtility.HtmlDecode(
+            (await renderer.RenderComponentAsync<global::BestCrush.Components.Pure.FmCrushingAdvice>(
+                ParameterView.FromDictionary(new Dictionary<string, object?>
+                    { ["Session"] = session, ["Compact"] = compact, ["Plan"] = displayed }))).ToHtmlString()));
+        var html = await Render(plan.SelectRune(2));
+        Assert.Contains("Conseils de forgemagie", html);
+        Assert.Contains("Rune Fo · Sans focus · 70 % · +75 K", html);
+        Assert.Contains("Rune Pa Fo · Force · 55 % · +42 K", html);
+        Assert.Contains("+42 K / essai", html);
+        Assert.DoesNotContain("+75 K / essai", html);
+        if (!compact) Assert.Contains("650 K", html);
+
+        Assert.Contains("Conseils de forgemagie", await Render(plan with { Suggestions = [first] }));
+        var stop = await Render(plan with { Next = null, Status = PreparationStatus.Stop, Suggestions = [] });
+        Assert.Contains("FM suffisante", stop);
+        Assert.DoesNotContain("Conseils de forgemagie", stop);
+    }
+
     [Fact] public async Task ControlExposesAllBusinessOverlaysIncludingRuneRanking()
     {
         var services=new ServiceCollection().AddLogging();using var bootstrap=services.BuildServiceProvider();
@@ -167,21 +199,32 @@ public sealed class OverlayPresentationTest
         async Task<string> Render(string id)=>await renderer.Dispatcher.InvokeAsync(async()=>WebUtility.HtmlDecode((await renderer.RenderComponentAsync<OverlayRoot>(
             ParameterView.FromDictionary(new Dictionary<string,object?>{{"WindowId",id}}))).ToHtmlString()));
         var popup=await Render("runes");
-        Assert.Matches("Total sans focus</td>\\s*<td[^>]*>\\s*<button[^>]*class=\"value-button[^\"]*selected",popup);
+        Assert.Matches("(?s)Total sans focus.*?crush-multiplier.*?</td>\\s*<td[^>]*>\\s*<button[^>]*class=\"value-button[^\"]*selected",popup);
         Assert.Contains("526 K",popup);
+        Assert.DoesNotContain("crush-multiplier", popup.Split("<tfoot")[0]);
+        Assert.DoesNotContain("Multiplicateur selon le focus", popup);
+        Assert.Single(popup.Split("crush-multiplier").Skip(1));
         var crush=await Render("profit");
         Assert.Contains("526 K",crush);
+        Assert.Single(crush.Split("crush-multiplier").Skip(1));
+        Assert.Matches("(?s)crush-rate.*?crush-multiplier.*?</small>",crush);
+        var multiplier = $"×{CrushingCoefficient.Multiplier(item.Level, coefficient.CoefficientPercent, coefficient.Source):0.00######}";
+        Assert.Contains(multiplier, popup);
+        Assert.Contains(multiplier, crush);
         Assert.Contains("Niv. 1 ·",crush);Assert.Contains("Jet réel",crush);Assert.Contains("class=\"roll-selector\"",crush);
         Assert.DoesNotContain("Choisir un exemplaire en inventaire",crush);
         Assert.DoesNotContain("crushed-marker",crush);
         typeof(OverlayWorkspaceService).GetProperty(nameof(OverlayWorkspaceService.Profitability))!.SetValue(data,snapshot with {WasCrushed=true});
         var destroyed=await Render("profit");
         Assert.Contains("bi-hammer crushed-marker",destroyed);Assert.Contains("title=\"Concassé\"",destroyed);
-        Assert.Contains(coefficient.CoefficientPercent.ToString("N2")+"%",crush);
+        var estimate = CrushingCoefficient.ForCrush(item.Level, coefficient);
+        Assert.Contains($"~{estimate:N2}%",crush);
+        Assert.DoesNotContain("→ ~",crush);
         Assert.DoesNotContain("Coefficient relevé",crush);
         data.Selection.SelectRoute(OverlayRoute.PurchaseSale);
         var sale=await Render("profit");
-        Assert.DoesNotContain(coefficient.CoefficientPercent.ToString("N2")+"%",sale);
+        Assert.DoesNotContain($"~{estimate:N2}%",sale);
+        Assert.DoesNotContain("crush-multiplier",sale);
     }
 
     [Fact]

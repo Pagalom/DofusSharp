@@ -22,6 +22,12 @@ public sealed partial class GlobalSalesRepository
         using var command = db.CreateCommand();
         command.CommandText = """
             PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS resource_purchases(
+                server TEXT NOT NULL COLLATE NOCASE,item_id INTEGER NOT NULL,bought_at INTEGER NOT NULL,
+                quantity INTEGER NOT NULL,price INTEGER NOT NULL,
+                PRIMARY KEY(server,bought_at,item_id,quantity,price));
+            CREATE INDEX IF NOT EXISTS ix_resource_purchase_time ON resource_purchases(bought_at);
+            DELETE FROM resource_purchases WHERE bought_at < $purchaseCutoff;
             CREATE TABLE IF NOT EXISTS soul_market_prices(
                 server TEXT NOT NULL,item_id INTEGER NOT NULL,boss_id INTEGER NOT NULL,
                 lot_quantity INTEGER NOT NULL,lot_price INTEGER NOT NULL CHECK(lot_price>0),group_id INTEGER NOT NULL,
@@ -74,7 +80,9 @@ public sealed partial class GlobalSalesRepository
                 server TEXT NOT NULL,item_id INTEGER NOT NULL,observed_at TEXT NOT NULL,snapshot_json TEXT NOT NULL,
                 PRIMARY KEY(server,item_id));
             """;
+        command.Parameters.AddWithValue("$purchaseCutoff",DateTime.UtcNow.AddDays(-30).Ticks);
         command.ExecuteNonQuery();
+        command.Parameters.Clear();
         using (var schema = db.CreateCommand())
         {
             schema.CommandText = "PRAGMA table_info(production_market_listings)";

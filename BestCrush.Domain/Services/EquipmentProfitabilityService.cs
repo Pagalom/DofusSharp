@@ -188,8 +188,7 @@ public sealed partial class EquipmentProfitabilityService(
         }
 
         double coefficientMultiplier =
-            coefficient.CoefficientPercent /
-            100;
+            CrushingCoefficient.ForCrush(equipment.Level, coefficient) / 100;
 
         List<EquipmentProfitabilityScenario>
             scenarios = [];

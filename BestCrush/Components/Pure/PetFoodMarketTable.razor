@@ -18,13 +18,28 @@
         @if(AllowHiding)
         {
             <button type="button" title="Afficher les nourritures masquées" disabled="@(_hidden.Count==0)" @onclick="()=>_showHidden=!_showHidden"><i class="bi bi-eye"></i></button>
-            <button type="button" title="Réinitialiser le classement" disabled="@(_hidden.Count==0)" @onclick="Reset"><i class="bi bi-arrow-counterclockwise"></i></button>
+            <button type="button" title="Réinitialiser le classement" disabled="@(_hidden.Count==0 && _list==FoodList.All && _tableSort.Column is null)" @onclick="Reset"><i class="bi bi-arrow-counterclockwise"></i></button>
         }
     </header>
+    <nav class="food-shortlists" aria-label="Ressources à actualiser">
+        @foreach(var kind in new[]{FoodList.Usual,FoodList.Opportunities})
+        {
+            var label=kind==FoodList.Usual?"Achats habituels":"Opportunités";
+            var hint=kind==FoodList.Usual?"Au moins deux achats en 30 jours":"Prix intéressants sur 30 jours et découvertes";
+            <span class="food-shortlist">
+                <button type="button" aria-pressed="@((_list==kind).ToString().ToLowerInvariant())"
+                    disabled="@(_busy || _loading)" title="@hint" @onclick="()=>Choose(kind,false)">@label</button>
+                <button type="button" disabled="@(_busy || _loading)" aria-label="@($"Copier · {label}")"
+                    title="@($"Copier · {label}")" @onclick="()=>Choose(kind,true)"><i class="bi bi-clipboard"></i></button>
+            </span>
+        }
+    </nav>
+    @if (_feedback is not null){<small role="status">@_feedback</small>}
+    else if (_list!=FoodList.All && _visible.Count==0 && !_loading){<small role="status">Aucune ressource à actualiser</small>}
     @if(_error is not null){<small class="warning" role="status">@_error</small>}
     @if(FullSize)
     {
-        <PagedDataTable Items="_visible" ResetKey="@($"{Server}|{_search}|{_tableSort.Key}|{Settings.PetFoodShowPrice}")">
+        <PagedDataTable Items="_visible" ResetKey="@($"{Server}|{_list}|{_search}|{_tableSort.Key}|{Settings.PetFoodShowPrice}")">
             <RowContent Context="rows"><div class="table-responsive data-grid-scroll">
                 <table class="table table-dark table-striped table-hover align-middle data-grid" style="min-width:1240px">
                     <colgroup><col style="width:300px" /><col style="width:130px" />@if(Show80){<col style="width:140px" /><col style="width:160px" />}<col style="width:150px" /><col style="width:170px" />@if(ShowHistory){<col style="width:190px" />}</colgroup>
@@ -69,8 +84,8 @@
     private readonly CancellationTokenSource _stop=new();
     private LiveStockSource? Stock=>Clients.SelectedClient is {} client && Stocks.ForWindow(client.Key) is {} stock &&
         string.Equals(stock.ServerName,Server,StringComparison.OrdinalIgnoreCase)?stock:null;
-    protected override void OnInitialized(){Market.Changed+=Changed;Settings.PetFoodDisplayChanged+=MetricChanged;Stocks.Changed+=DisplayChanged;FoodSelection.Changed+=DisplayChanged;}
-    protected override Task OnParametersSetAsync(){bool reload=_server!=Server||IsActive&&!_wasActive;_wasActive=IsActive;if(!IsActive||!reload)return Task.CompletedTask;_server=Server;_rows=[];_visible=[];return ReloadAsync();}
+    protected override void OnInitialized(){Market.HabitsChanged+=Purchased;Market.Changed+=Changed;Settings.PetFoodDisplayChanged+=MetricChanged;Stocks.Changed+=DisplayChanged;FoodSelection.Changed+=DisplayChanged;}
+    protected override Task OnParametersSetAsync(){bool reload=_server!=Server||IsActive&&!_wasActive;_wasActive=IsActive;if(!IsActive||reload)ClearList();if(!IsActive||!reload)return Task.CompletedTask;_server=Server;_rows=[];_visible=[];return ReloadAsync();}
     private void Changed(string? server){if(!_disposed&&IsActive&&(server is null||string.Equals(server,Server,StringComparison.OrdinalIgnoreCase)))_=InvokeAsync(ReloadAsync);}
     private void MetricChanged(){if(!_disposed)_=InvokeAsync(()=>{Filter();StateHasChanged();});}
     private void DisplayChanged(){if(!_disposed)_=InvokeAsync(StateHasChanged);}
@@ -83,17 +98,16 @@
         catch(Exception){_error="Nourritures indisponibles.";}
         finally{_loading=false;if(!_disposed)StateHasChanged();}
     }
-    private void Filter(){_hidden=AllowHiding?Preferences.Hidden(Server):new HashSet<long>();_visible=_tableSort.Apply(_rows.Where(row=>!_hidden.Contains(row.Food.Id)&&row.Food.Name.Contains(_search,StringComparison.CurrentCultureIgnoreCase)),SortValue,row=>row.Food.Name).ToList();}
     private void Hide(long id){if(Server is {} server)Preferences.Hide(server,id);Filter();}
     private void SelectFood(long id)=>FoodSelection.Select(id,_rows.Select(row=>row.Food.Id));
     private void Restore(long id){if(Server is {} server)Preferences.Restore(server,id);Filter();}
-    private void Reset(){if(Server is {} server)Preferences.Reset(server);_tableSort.Reset();_showHidden=false;Filter();}
+    private void Reset(){ClearList();if(Server is {} server)Preferences.Reset(server);_tableSort.Reset();_showHidden=false;Filter();}
     private RenderFragment Headers => @<tr><SortableHeader State="_tableSort" Column="Name" Changed="SortChanged" CssClass="food-name-column">Aliment</SortableHeader>@if(Overlay){<SortableHeader State="_tableSort" Column="Ceiling" Changed="SortChanged">⤒ Plafond</SortableHeader>}<SortableHeader State="_tableSort" Column="Experience" Changed="SortChanged">XP/aliment</SortableHeader>
             @if(Show80){<SortableHeader State="_tableSort" Column="Quantity80" Changed="SortChanged">nb lvl80</SortableHeader><SortableHeader State="_tableSort" Column="Cost80" Changed="SortChanged">prix lvl80</SortableHeader>}
             <SortableHeader State="_tableSort" Column="Metric100" Changed="SortChanged">@(Settings.PetFoodShowPrice?"prix lvl100":"nb lvl100")</SortableHeader>@if(!Overlay){<SortableHeader State="_tableSort" Column="Ceiling" Changed="SortChanged">⤒ Plafond</SortableHeader>}@if(AllowHiding){<th></th>}@if(ShowHistory){<SortableHeader State="_tableSort" Column="History" Changed="SortChanged">Historique</SortableHeader>}
         </tr>;
     private RenderFragment<PetFoodMarketRow> RenderRow => row => @<tr @key="row.Food.Id" class="@(row.OverBudget?"over-budget":null) @(row.Food.Id==_selectedId?"is-selected":null)" @onclick="()=>SelectFood(row.Food.Id)">
-    <th scope="row" class="food-name-column"><span class="food-table-name"><StockItemArtwork Stock="Stock" ItemId="row.Food.Id"><TradeItemImage Name="@row.Food.Name" ItemId="row.Food.Id" IconId="row.Food.IconId" Size="@(FullSize?32:20)" /></StockItemArtwork><CopyTextButton Value="@row.Food.Name">@row.Food.Name</CopyTextButton></span></th>
+    <th scope="row" class="food-name-column"><span class="food-table-name"><TradeItemImage Stock="Stock" InlineStock="true" Name="@row.Food.Name" ItemId="row.Food.Id" IconId="row.Food.IconId" Size="@(FullSize?32:20)" /><CopyTextButton Value="@row.Food.Name">@row.Food.Name</CopyTextButton></span></th>
     @if(Overlay){<td><PetFoodCeiling Row="row" /></td>}
     <td>@row.Food.Experience.ToString("0.#####")</td>
     @if(Show80){<td>@(row.Quantity80?.ToString("N0")??"—")</td><td>@Money(row.Cost80?.TotalCost)</td>}
@@ -103,5 +117,5 @@
     @if(ShowHistory){<td><DataHistoryButton ServerName="@Server" ObjectType="row.Food.MarketType" ItemId="row.Food.Id" Name="@row.Food.Name" RecordedAtUtc="row.LastRecordedAt" /></td>}
 </tr>;
     private static string Money(long? value)=>value is {} amount?$"{amount:N0} K":"—";
-    public void Dispose(){_disposed=true;Market.Changed-=Changed;Settings.PetFoodDisplayChanged-=MetricChanged;Stocks.Changed-=DisplayChanged;FoodSelection.Changed-=DisplayChanged;_stop.Cancel();_stop.Dispose();}
+    public void Dispose(){_disposed=true;ClearList();Market.HabitsChanged-=Purchased;Market.Changed-=Changed;Settings.PetFoodDisplayChanged-=MetricChanged;Stocks.Changed-=DisplayChanged;FoodSelection.Changed-=DisplayChanged;_stop.Cancel();_stop.Dispose();}
 }

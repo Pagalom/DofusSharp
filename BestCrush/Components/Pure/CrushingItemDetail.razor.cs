@@ -17,6 +17,7 @@ public partial class CrushingItemDetail : IDisposable
     [Parameter] public MarketPriceObservation? Purchase { get; set; }
     [Parameter] public CraftCostResult? Craft { get; set; }
     [Parameter] public ProfitabilityFilterMode Mode { get; set; }
+    [Parameter] public double? Preview { get; set; }
     [Parameter] public bool ShowOverview { get; set; } = true;
     [Parameter] public EventCallback<CrushingResultSummary> SummaryChanged { get; set; }
 
@@ -164,7 +165,10 @@ public partial class CrushingItemDetail : IDisposable
     private async Task RecalculateAsync()
     {
         _estimate = _data is { } data && _roll is { } roll
-            ? ForgemagingCrushAssessment.EstimateRoll(Equipment.Level, roll, data.Market.Runes.Runes, data.Market.Context) : null;
+            ? ForgemagingCrushAssessment.EstimateRoll(Equipment.Level, roll, data.Market.Runes.Runes,
+                Preview is { } percent ? data.Market.Context with
+                    { CoefficientPercent = percent, Source = CoefficientSource.Manual, ObservedAtUtc = null }
+                    : data.Market.Context) : null;
         if (_choice?.Stat is { } stat && _roll is { } current && !CrushingFocusRules.IsAvailable(current, stat))
             _choice = null;
         await UpdateSummaryAsync();

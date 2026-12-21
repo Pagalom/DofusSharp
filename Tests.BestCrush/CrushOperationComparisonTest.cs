@@ -14,6 +14,27 @@ namespace Tests.BestCrush;
 public sealed class CrushOperationComparisonTest
 {
     [Fact]
+    public void BatchUsesIndependentSequencesWithoutConsultingTheActualResult()
+    {
+        var prior = new CoefficientObservation { DofusDbId=42, ServerName="A",
+            CoefficientPercent=921.61, Source=CoefficientSource.InGameAutomatic, ObservedAtUtc=DateTime.UtcNow };
+        var line = new NetworkCrushResultLine(42, 700, []) { PriorCoefficient = prior };
+        var batch = CrushOperationAssessment.PrepareBatch([
+            line, new(777, 200, []) { Initial = new(2000, 123, CoefficientSource.Manual, null) },
+            line with { CoefficientPercent = 650 },
+            line with { Initial = new(8192.2, 819.22, CoefficientSource.InGameAutomatic, null) }]);
+        Assert.Equal(new[]{1,1,2,3}, batch.Select(l=>l.Iteration));
+        Assert.Equal(819.22, CrushOperationAssessment.Prediction(batch[0],196)!.Percent, 6);
+        Assert.Equal(123, CrushOperationAssessment.Prediction(batch[1],196)!.Percent);
+        Assert.Equal(737.306, CrushOperationAssessment.Prediction(batch[2],196)!.Percent, 5);
+        var third = CrushOperationAssessment.InitialQuote(batch[3], 196)!;
+        Assert.Equal(1/(1/921.61+3*.00013561565258998634), third.CoefficientPercent, 6);
+        Assert.Equal(third.CoefficientPercent * 10, third.Value, 6);
+        Assert.Equal(921.61, prior.CoefficientPercent);
+        Assert.Equal(650, batch[2].CoefficientPercent);
+    }
+
+    [Fact]
     public void RealFocusUsesNativeBoundsAndNeverReplacesTheInitialEstimate()
     {
         using var database = new Utils.TestDatabase();
@@ -46,6 +67,15 @@ public sealed class CrushOperationComparisonTest
         Assert.Equal(29.552, Assert.Single(focused.Runes).Estimated!.Value, 3);
         Assert.Equal(10874.35, focused.ObtainedValue!.Value, 2);
         Assert.Equal(162.26, focused.Difference!.Value, 2);
+        var previous = new CoefficientObservation { DofusDbId=8334, ServerName="A",
+            CoefficientPercent=300, Source=CoefficientSource.InGameAutomatic, ObservedAtUtc=DateTime.UtcNow };
+        var projected = Compare(line with { PriorCoefficient = previous, FocusEffect = 125 });
+        double predicted = 1/(1d/300 + .0000007022*26);
+        Assert.Equal(predicted, projected.PredictedCoefficient!.Percent, 8);
+        Assert.Equal(predicted, projected.Initial!.CoefficientPercent, 8);
+        Assert.Equal(focused.Initial.Value * predicted / 100, projected.Initial.Value, 6);
+        Assert.Equal(focused.EstimatedValue, projected.EstimatedValue);
+        Assert.Equal(focused.ObtainedValue, projected.ObtainedValue);
         var unfocused = Compare(line with { FocusEffect = 0 });
         Assert.Equal(focused.Initial, unfocused.Initial);
         Assert.Equal(4745.61, unfocused.EstimatedValue!.Value, 2);

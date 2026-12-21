@@ -763,10 +763,10 @@ public class GameDataUpgradeHandlerTest : IDisposable
     }
 
     [Theory]
-    [InlineData(10057L, "HUNTING_RUNE_BY_ID")]
-    [InlineData(321L, "Rune de chasse")]
-    [InlineData(321L, "RUNE DE CHASSE")]
-    public async Task ShouldIdentifyHuntingRune_WithoutMappedCharacteristic(long id, string name)
+    [InlineData(10057L, "HUNTING_RUNE_BY_ID", "HUNTING_RUNE_BY_ID")]
+    [InlineData(321L, "Rune de chasse", "Rune de Chasse")]
+    [InlineData(321L, "RUNE DE CHASSE", "Rune de Chasse")]
+    public async Task ShouldIdentifyHuntingRune_WithoutMappedCharacteristic(long id, string name, string expectedName)
     {
         SetDofusDbRunes(new DofusDbItem
         {
@@ -781,7 +781,7 @@ public class GameDataUpgradeHandlerTest : IDisposable
         using BestCrushDbContext persisted = _testDatabase.CreateContext();
         Rune rune = (await persisted.Runes.ToArrayAsync()).Should().ContainSingle().Which;
         rune.DofusDbId.Should().Be(id);
-        rune.Name.Should().Be(name);
+        rune.Name.Should().Be(expectedName);
         rune.Characteristic.Should().Be(Characteristic.Hunting);
     }
 

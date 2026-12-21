@@ -23,6 +23,7 @@ internal sealed class DofusNetworkMessageProcessor(
     {
         internal readonly RecentItemDetailsCache ItemDetails = new();
         internal readonly EquipmentAcquisitionTracker Acquisitions = new();
+        internal readonly ResourcePurchaseTracker Resources = new();
         internal PurchaseRequestObservation? PendingPurchaseRequest;
         internal DateTime PendingPurchaseRequestAtUtc;
         internal MarketListingRequestObservation? PendingListing;
@@ -147,18 +148,26 @@ internal sealed class DofusNetworkMessageProcessor(
             !currentServerState.IsCaptureLeaseActive(lease))
             return;
 
+        var resources = correlation.Resources;
+        bool track = resources.AcceptContext(message, lease);
         if (message.Direction == "S→C" && message.CandidateWindow is not null)
         {
-            if(message.Key is "iqm" or "irx" && LiveStockProtocol.Decode(message.Key,message.Body) is { } removal &&
+            var change = message.Key is "iqm" or "irx" or "iqx" or "iqy"
+                ? LiveStockProtocol.Decode(message.Key, message.Body) : null;
+            if (message.Key is "iqm" or "irx" && change is {} removal &&
                 (removal.Operation==LiveStockOperation.Remove || removal.Quantity==0))
                 itemDetails.RememberRemoval(removal.Uid,message.ObservedAtUtc);
             IEnumerable<LiveStockItem> stockItems = message.Key switch
             {
                 "irl" when InventoryBankSnapshotDecoder.Decode("irl", message.Body) is
-                    { Status: StockSnapshotCandidateStatus.CompleteCandidate } stock => stock.Rows.Select(LiveStockProtocol.FromCandidate),
-                "iqx" or "iqy" when LiveStockProtocol.Decode(message.Key, message.Body) is { } change => change.Items,
+                    { Status: StockSnapshotCandidateStatus.CompleteCandidate } stock => stock.Rows.Select(LiveStockProtocol.FromCandidate).ToArray(),
+                "iqx" or "iqy" when change is not null => change.Items,
                 _ => []
             };
+            if (track && message.Key == "irl") resources.Snapshot(stockItems);
+            if (track && message.Key is "iqm" or "irx" or "iqx" or "iqy" &&
+                resources.Inventory(change) is {} purchase)
+                await observationWriter.SaveResourcePurchaseAsync(purchase, lease, cancellationToken);
             foreach (var item in stockItems)
                 itemDetails.Remember(new(item.Uid, item.ItemId, item.Quantity,
                     item.Effects?.Select(effect => new ItemStatObservation(effect.EffectCode, effect.Value)).ToArray() ?? [])
@@ -168,6 +177,12 @@ internal sealed class DofusNetworkMessageProcessor(
         // Translate active wire fields to the canonical decoder schema.
         // Wire debug above intentionally retains original captured bytes.
         byte[] body = map.NormalizeBody(message.Key, message.Body);
+        if (track && message.Direction == "C→S" && message.Key == map.CurrentPurchaseRequest)
+            resources.Request(CurrentPurchaseDecoder.DecodeRequest(body), message.ObservedAtUtc);
+        if (track && message.Direction == "S→C" && message.Key == CurrentPurchaseDecoder.ConfirmationKey &&
+            resources.Reply(CurrentPurchaseDecoder.DecodeConfirmation(body)) is {} paidLot)
+            await observationWriter.SaveResourcePurchaseAsync(paidLot, lease, cancellationToken);
+
         // The request selects one effect for this operation. Zero explicitly means no
         // focus. Missing evidence is different, including after a reconnect or a cancel.
         if (message.Direction == "C→S" && message.Key == "crush_request")
@@ -214,10 +229,15 @@ internal sealed class DofusNetworkMessageProcessor(
             // Stackables carry their public four-lot minima directly.
             if (message.Direction == "S→C" &&
                 CurrentPurchaseDecoder.DecodeStackableMarket(body) is { } refreshedMarket)
+            {
+                if (track) resources.Refresh(refreshedMarket.Offers[0], message.ObservedAtUtc);
                 await observationWriter.PersistMarketAsync(
                     refreshedMarket, message.ObservedAtUtc, lease, cancellationToken,
                     requireStackable: true, verifiedWindow: message.CandidateWindow,
                     captureEpoch: message.CaptureEpoch);
+            }
+            else if (track && message.Direction == "S→C" && CurrentPurchaseDecoder.DecodePurchaseLadder(body) is {} quote)
+                resources.Refresh(quote, message.ObservedAtUtc);
             return;
         }
 
@@ -595,11 +615,17 @@ internal sealed class DofusNetworkMessageProcessor(
                     body);
 
             if (message.Direction == "S→C")
+            {
                 correlation.Acquisitions.ForgetOffers();
+                // Empty follow-ups carry no replacement offer. A subsequent request
+                // still has to match the original offer ID, amount and freshness.
+                if (itemId is null) resources.ForgetOffers();
+            }
 
             if (SoulMarketDecoder.IsBossSoulSelection(body))
             {
                 // Dedicated boss/loot-slot offers must never flow into generic item minima.
+                resources.ForgetOffers();
                 if (message.Direction == "S→C" && SoulMarketDecoder.Decode(body) is { } souls)
                     await observationWriter.PersistSoulMarketAsync(souls, message.ObservedAtUtc, lease, cancellationToken);
                 return;
@@ -658,6 +684,7 @@ internal sealed class DofusNetworkMessageProcessor(
                 if (stackablePrices is not null &&
                     stackablePrices.ItemId == itemId.Value)
                 {
+                    if (track && message.Direction == "S→C") resources.Offers(stackablePrices, message.ObservedAtUtc);
                     // No category inference from the wire group number:
                     // the writer verifies that the ID belongs to a
                     // catalogue rune or resource, never equipment.

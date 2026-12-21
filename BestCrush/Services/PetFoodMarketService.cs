@@ -24,7 +24,7 @@ public sealed record PetFoodMarketRow(PetFoodDefinition Definition,IReadOnlyList
 public sealed record PetFoodMarketSnapshot(string Server,IReadOnlyList<PetFoodMarketRow> Rows,EquipmentProfitabilityContext Market,long? Budget);
 
 /// <summary>One current food market shared by all views. Only four canonical lot sizes are explored.</summary>
-public sealed class PetFoodMarketService : IDisposable
+public sealed partial class PetFoodMarketService : IDisposable
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly MarketDataChangeNotifier _prices;
@@ -33,8 +33,15 @@ public sealed class PetFoodMarketService : IDisposable
     private IReadOnlyList<PetFoodDefinition>? _definitions;
     private readonly Dictionary<string,(long Revision,PetFoodMarketSnapshot Snapshot)> _snapshots=new(StringComparer.OrdinalIgnoreCase);
     public event Action<string?>? Changed;
-    public PetFoodMarketService(IServiceScopeFactory scopes,MarketDataChangeNotifier prices,BestCrushSettingsService settings)
-    {_scopes=scopes;_prices=prices;_settings=settings;prices.Changed+=PriceChanged;settings.PetFoodBudgetChanged+=BudgetChanged;}
+    private readonly GlobalSalesRepository? _sales;
+    public PetFoodMarketService(IServiceScopeFactory scopes,MarketDataChangeNotifier prices,BestCrushSettingsService settings,GlobalSalesRepository? sales=null)
+    {
+        _sales=sales;
+        if (_sales is not null) _sales.ResourcePurchased+=OnPurchased;
+        _scopes=scopes;_prices=prices;_settings=settings;
+        prices.Changed+=PriceChanged;
+        settings.PetFoodBudgetChanged+=BudgetChanged;
+    }
     private void PriceChanged(object? sender,MarketDataChangedEventArgs change)
     {Changed?.Invoke(change.ServerName);}
     private void BudgetChanged()=>Changed?.Invoke(null);
@@ -98,5 +105,5 @@ public sealed class PetFoodMarketService : IDisposable
             return row.Limit==limit && row.OverBudget==over?row:row with{Limit=limit,OverBudget=over};
         }).ToArray();
     }
-    public void Dispose(){_prices.Changed-=PriceChanged;_settings.PetFoodBudgetChanged-=BudgetChanged;}
+    public void Dispose(){if(_sales is not null)_sales.ResourcePurchased-=OnPurchased;_prices.Changed-=PriceChanged;_settings.PetFoodBudgetChanged-=BudgetChanged;}
 }

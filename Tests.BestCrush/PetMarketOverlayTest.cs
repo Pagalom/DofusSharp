@@ -38,12 +38,14 @@ public sealed class PetMarketOverlayTest
     public async Task ShowsPurchaseNutritionAndOneBestFoodWithoutXpEditingOrTestActions()
     {
         var food=new PetFood(20,"Bec test",null,MarketObjectType.Resource,100,false);
-        var nutrition=new PetNutritionPlan([new(food,4,1,0,3)],[],[],30,10,new Dictionary<long,int>{{20,1}});
+        var nutrition=new PetNutritionPlan([new(food,4,0,0,4)],[],[],40,0,new Dictionary<long,int>());
         var plan=new PetSalePlan(80,1000,nutrition,860,2,true);
         var purchase=new PetAssessment(new(100,"À acheter",null,18),null,new(1,0,100,"normal",false),null,[plan],plan,null);
         var owned=new PetAssessment(new(101,"Déjà possédé",null,18),null,null,null,[],null,null);
         var report=Report() with {Owned=[owned],Purchases=[purchase],BestFoodValue=new(food,100,10)};
-        using var provider=new ServiceCollection().AddLogging().AddSingleton(new global::BestCrush.Services.BestCrushSettingsService(Moq.Mock.Of<Microsoft.Maui.Storage.IPreferences>())).AddSingleton(new ItemsService(null!,null!,null!,null!,null!)).BuildServiceProvider();
+        using var provider=new ServiceCollection().AddLogging().AddSingleton(new global::BestCrush.Services.BestCrushSettingsService(Moq.Mock.Of<Microsoft.Maui.Storage.IPreferences>()))
+            .AddSingleton(new OverlayWindowsService(null!,new OverlayLayoutSettingsService(Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json"))))
+            .AddSingleton(new ItemsService(null!,null!,null!,null!,null!)).BuildServiceProvider();
         await using var renderer=new HtmlRenderer(provider,provider.GetRequiredService<ILoggerFactory>());
         var root=await renderer.Dispatcher.InvokeAsync(()=>renderer.RenderComponentAsync<PetMarketOverlay>(ParameterView.FromDictionary(new Dictionary<string,object?>{{"Report",report},{"ServerKnown",true}})));
         var html=await renderer.Dispatcher.InvokeAsync(()=>WebUtility.HtmlDecode(root.ToHtmlString()));
@@ -52,7 +54,11 @@ public sealed class PetMarketOverlayTest
         Assert.DoesNotContain("Déjà possédé",html);Assert.DoesNotContain("Synchronisez",html);
         Assert.Contains("title=\"Prix familier (0)\"",html);Assert.DoesNotContain("Test XP",html);Assert.Contains("title=\"Prix ressources (0)\"",html);
         Assert.Contains("Copier les prix des familiers à actualiser",html);Assert.Contains("Copier les prix des ressources à actualiser",html);
-        Assert.Contains("Utiliser mes stocks",html);Assert.Contains("Aliment précédent",html);Assert.Contains("Aliment suivant",html);
+        Assert.DoesNotContain("Utiliser mes stocks",html);
+        Assert.Contains("Budget nourriture en kamas",html);
+        Assert.Contains("Ouvrir les nourritures",html);
+        Assert.Contains("- 40 K",html);
+        Assert.Contains("Aliment précédent",html);Assert.Contains("Aliment suivant",html);
     }
 
     [Fact]

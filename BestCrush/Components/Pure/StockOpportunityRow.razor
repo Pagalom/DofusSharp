@@ -32,13 +32,13 @@
                 Le surplus est valorisé au plus bas entre sa valeur de marché et sa part du coût d'achat.</p>
             @if (row.Focus is not null)
             {
-                <p class="small">@row.Focus · estimation à coefficient constant et décote de concassage des paramètres.</p>
+                <p class="small">@row.Focus</p>
                 @foreach (var rune in row.Runes ?? []) { <div class="small">@rune.Name : @rune.Quantity.ToString("N2") estimées</div> }
             }
             @foreach (var missing in row.MissingData) { <div class="small text-danger">@missing</div> }
             @if (row.Evidence.Coefficient is { } coefficient)
             {
-                <p class="small">Coefficient <CoefficientValue ItemName="@row.Plan.Product.Name" Value="coefficient.CoefficientPercent" Source="coefficient.Source" ObservedAtUtc="coefficient.ObservedAtUtc" /></p>
+                <p class="small">Coefficient <CoefficientValue Level="row.Plan.Product.Level" ItemName="@row.Plan.Product.Name" Value="coefficient.CoefficientPercent" Source="coefficient.Source" ObservedAtUtc="coefficient.ObservedAtUtc" /></p>
             }
             @foreach (var observation in row.Evidence.Prices.OrderBy(x=>x.ObservedAtUtc))
             {

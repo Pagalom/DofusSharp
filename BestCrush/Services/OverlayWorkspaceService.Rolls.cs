@@ -1,5 +1,6 @@
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace BestCrush.Services;
 
@@ -61,9 +62,62 @@ public sealed partial class OverlayWorkspaceService
             await RefreshAsync();
     }
 
+    private readonly Dictionary<(string Server, long Id), double> _previewCoefficients = [];
+    private (ProfitabilityOverlaySnapshot Original, double Percent, ProfitabilityOverlaySnapshot Display)? _displayCache;
+    internal event Action<string, long>? CoefficientPreviewChanged;
+
+    internal double? PreviewFor(string server, long id)
+    {
+        lock (_previewCoefficients)
+            return _previewCoefficients.TryGetValue(RollKey(server, id), out double value) ? value : null;
+    }
+
+    internal void PreviewCoefficient(string server, long id, double? percent)
+    {
+        if (percent is { } value && (value <= 0 || !double.IsFinite(value))) return;
+        var key = RollKey(server, id);
+        lock (_previewCoefficients)
+        {
+            if (percent is { } next)
+            {
+                if (_previewCoefficients.GetValueOrDefault(key) == next) return;
+                _previewCoefficients[key] = next;
+            }
+            else if (!_previewCoefficients.Remove(key)) return;
+            _displayCache = null;
+        }
+        CoefficientPreviewChanged?.Invoke(server, id);
+        if (Profitability is { } current && RollKey(current.Server, current.Item.DofusDbId) == key) Notify();
+    }
+
+    // Only the two visual consumers (overlay and focus comparison) read this.
+    // QuoteBeforeCrush and all other business logic keep the original snapshot.
+    internal ProfitabilityOverlaySnapshot? DisplayProfitability
+    {
+        get
+        {
+            var original = Profitability;
+            if (original?.Crushing is not { } actual) return original;
+            lock (_previewCoefficients)
+            {
+                if (!_previewCoefficients.TryGetValue(RollKey(original.Server, original.Item.DofusDbId), out double percent))
+                    return original;
+                if (_displayCache is { } cached && ReferenceEquals(cached.Original, original) && cached.Percent == percent)
+                    return cached.Display;
+                using var scope = scopes.CreateScope();
+                var display = original with { Crushing = scope.ServiceProvider.GetRequiredService<EquipmentProfitabilityService>()
+                    .PreviewCoefficient(actual, percent) };
+                _displayCache = (original, percent, display);
+                return display;
+            }
+        }
+    }
+
     internal void ResetSimulations()
     {
         lock (_simulations) _simulations.Clear();
+        lock (_previewCoefficients) { _previewCoefficients.Clear(); _displayCache = null; }
+        CoefficientPreviewChanged?.Invoke("", 0);
         RollSelectionChanged?.Invoke("", 0, null);
     }
 }

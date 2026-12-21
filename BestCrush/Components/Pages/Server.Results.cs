@@ -116,8 +116,7 @@ public partial class Server
                 results
                     .OrderByDescending(
                         result =>
-                            result.Coefficient
-                                .CoefficientPercent
+                            CrushingCoefficient.ForCrush(result.Equipment.Level, result.Coefficient)
                     )
                     .ThenBy(
                         result => result.Equipment.Name,
@@ -159,7 +158,7 @@ public partial class Server
             SortOrder.NameAscending => items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
             SortOrder.HighestCoefficient => items
                 .OrderByDescending(item => _coefficients.TryGetValue(item.DofusDbId, out var coefficient)
-                    ? coefficient.CoefficientPercent : double.MinValue)
+                    ? CrushingCoefficient.ForCrush(item.Level, coefficient) : double.MinValue)
                 .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
             SortOrder.LevelAscending => items.OrderBy(item => item.Level)
                 .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase),

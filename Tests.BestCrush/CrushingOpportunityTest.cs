@@ -46,9 +46,12 @@ public sealed class CrushingOpportunityTest
         var rows=await new CrushingOpportunityProvider(profitability,prices).EvaluateAsync(new(Server,[plan],market),default);
         var row=rows.Should().ContainSingle().Which;
         row.IsComplete.Should().BeTrue();row.Focus.Should().Be(Characteristic.Strength.ToString());
-        row.Runes!.Single().Quantity.Should().BeApproximately(48,0.000001);
-        row.Revenue.Should().BeApproximately(282.24,0.000001);
-        row.Benefit.Should().BeApproximately(228.24,0.000001);
+        const double step = 0.00007301888342961738;
+        double runes = 24 / (1 + 100 * step) + 24 / (1 + 200 * step);
+        double revenue = runes * 6 * .98;
+        row.Runes!.Single().Quantity.Should().BeApproximately(runes,0.000001);
+        row.Revenue.Should().BeApproximately(revenue,0.000001);
+        row.Benefit.Should().BeApproximately(revenue - 54,0.000001);
         row.Evidence.Prices.Where(x=>x.ObjectType==MarketObjectType.Rune).Select(x=>x.Quantity).Should().BeEquivalentTo([10]);
     }
     [Fact]

@@ -1,6 +1,6 @@
 @using BestCrush.Services
 
-<span class="trade-item-image" style="@($"--trade-image-size:{Size}px")">
+<span class="@(InlineStock ? "trade-item-image inline-stock" : "trade-item-image")" style="@($"--trade-image-size:{Size}px")">
     <StockItemArtwork ItemId="ItemId" Stock="Stock">
         <CopyTextButton Value="@Name" Tooltip="@(Tooltip ?? Name)">
             <MarketItemPicture IconId="IconId" />
@@ -14,6 +14,7 @@
     [Parameter] public long? IconId { get; set; }
     [Parameter] public long ItemId { get; set; }
     [Parameter] public LiveStockSource? Stock { get; set; }
+    [Parameter] public bool InlineStock { get; set; }
     [Parameter] public long? Quantity { get; set; }
     [Parameter] public int Size { get; set; } = 44;
 }

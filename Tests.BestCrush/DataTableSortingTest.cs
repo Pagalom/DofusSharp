@@ -60,12 +60,17 @@ public sealed class DataTableSortingTest
     [Fact]
     public async Task FullFoodDataTableSortsBeforePagingAndPreservesTheSharedFoodChoice()
     {
+        using var database = new Utils.TestDatabase();
+        string[] copied = [];
+        var copy = EventCallback.Factory.Create<IEnumerable<string>>(this,
+            (IEnumerable<string> names) => { copied = names.ToArray(); });
         var capture=new Capture();var clients=new CurrentDofusClientsState();
         var foodChoice=new PetFoodPreferences();
         var rows=Enumerable.Range(1,105).Reverse().Select(id=>new PetFoodMarketRow(
-            new(){DofusDbId=id,Name=$"Food{id:000}",Experience=id},[],id,null,id,null)).ToArray();
+            new(){DofusDbId=id,Name=$"Food{id:000}",Experience=id,MarketType=global::BestCrush.Domain.Models.MarketObjectType.Resource},[],id,null,id,null)).ToArray();
         foodChoice.Select(99,rows.Select(row=>row.Food.Id));
         var services=new ServiceCollection().AddLogging();
+        services.AddScoped(_ => database.CreateDbContext());
         services.AddSingleton<IComponentActivator>(capture);
         services.AddSingleton(new BestCrushSettingsService(Moq.Mock.Of<IPreferences>()));
         services.AddSingleton(foodChoice);services.AddSingleton(clients);
@@ -76,7 +81,7 @@ public sealed class DataTableSortingTest
         await using var provider=services.BuildServiceProvider();
         await using var renderer=new HtmlRenderer(provider,provider.GetRequiredService<ILoggerFactory>());
         var root=await renderer.Dispatcher.InvokeAsync(()=>renderer.RenderComponentAsync<PetFoodMarketTable>(
-            ParameterView.FromDictionary(new Dictionary<string,object?>{{"FullSize",true},{"ShowHistory",true},{"IsActive",false},{"Server","A"}})));
+            ParameterView.FromDictionary(new Dictionary<string,object?>{{"FullSize",true},{"ShowHistory",true},{"IsActive",false},{"Server","A"},{"CopyRequested",copy}})));
         await renderer.Dispatcher.InvokeAsync(()=>
         {
             typeof(PetFoodMarketTable).GetField("_rows",Hidden)!.SetValue(capture.Table,rows);
@@ -95,6 +100,8 @@ public sealed class DataTableSortingTest
         await ClickExperience();
         html=await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
         Assert.Contains("Food001",html);Assert.DoesNotContain("Food105",html);
+        Assert.Equal(50,Regex.Matches(html,"trade-item-image inline-stock").Count);
+        Assert.Equal(50,Regex.Matches(html,"stock-item-artwork").Count);
         await renderer.Dispatcher.InvokeAsync(()=>
         {
             capture.Pager.GetType().GetMethod("Next",Hidden)!.Invoke(capture.Pager,null);
@@ -105,6 +112,21 @@ public sealed class DataTableSortingTest
         await ClickExperience();
         html=await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
         Assert.Contains("Food105",html);Assert.DoesNotContain("Food001",html);
+        Assert.Contains("Achats habituels", html);
+        async Task Choose(FoodList list, bool copyNames) => await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await (Task)typeof(PetFoodMarketTable).GetMethod("Choose", Hidden)!
+                .Invoke(capture.Table, new object[]{list, copyNames})!;
+            typeof(ComponentBase).GetMethod("StateHasChanged", Hidden)!.Invoke(capture.Table, null);
+        });
+        await Choose(FoodList.Opportunities, true);
+        html = await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
+        Assert.Equal(20, copied.Distinct().Count());
+        Assert.All(copied, name => Assert.Contains(name, html));
+        await Choose(FoodList.Usual, false);
+        Assert.Contains("Aucune ressource", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        await Choose(FoodList.Usual, false);
+        Assert.Contains("Food105", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
         Assert.Equal(99,foodChoice.Selection.FocusedFoodId);
     }
 }

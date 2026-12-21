@@ -110,6 +110,10 @@ public sealed class MarketRefreshOptimizationTest
         PetFoodDefinition[] definitions=Enumerable.Range(1,3).Select(id=>new PetFoodDefinition{DofusDbId=id,Name=$"Food{id}",Experience=100,MarketType=MarketObjectType.Resource}).ToArray();
         typeof(PetFoodMarketService).GetField("_definitions",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(market,definitions);
         var before=await market.LoadAsync("A",default);
+        var review=await market.ReviewAsync("A",default);
+        Assert.Equal(3,review.History.Count);
+        Assert.Empty(review.Rank(before.Rows,FoodList.Opportunities,new HashSet<long>(),DateTime.UtcNow));
+        Assert.Empty((await market.ReviewAsync("B",default)).History);
         using(var scope=provider.CreateScope())await scope.ServiceProvider.GetRequiredService<MarketPriceService>().AddObservationAsync(MarketObjectType.Resource,1,"A",25,1,MarketPriceSource.InGameAutomatic);
         provider.GetRequiredService<MarketDataChangeNotifier>().Notify(MarketObjectType.Resource,1,"A");
         var after=await market.LoadAsync("A",default);

@@ -29,7 +29,7 @@ public sealed class DefaultCrushingCoefficientTest
         ResourcePrices=Prices(Price(2,1,10)),Coefficients=[]};
 
     [Fact]
-    public async Task UnknownCoefficientProducesTheSameResultsAsRealHundredPercentWithoutSavingAnObservation()
+    public async Task UnknownStartsAtHundredButOnlyAnObservedHundredDropsBeforeTheFirstCrush()
     {
         using var database=new TestDatabase();using var db=database.CreateContext();
         db.Runes.Add(new(10){Name="Rune Fo",Characteristic=Characteristic.Strength});await db.SaveChangesAsync();
@@ -49,13 +49,13 @@ public sealed class DefaultCrushingCoefficientTest
         foreach(var row in unknown.Scenarios)
         {
             var real=known.Scenarios.Single(candidate=>candidate.FocusedCharacteristic==row.FocusedCharacteristic);
-            Assert.Equal(real.AdjustedRuneValue,row.AdjustedRuneValue,6);
-            Assert.Equal(real.PurchaseBenefit,row.PurchaseBenefit);
-            Assert.Equal(real.PurchaseMinimumCoefficientPercent,row.PurchaseMinimumCoefficientPercent);
+            Assert.Equal(row.AdjustedRuneValue / (1 + 100 * .00007301888342961738),real.AdjustedRuneValue,6);
+            Assert.Equal(real.AdjustedRuneValue - 100,real.PurchaseBenefit);
+            Assert.Equal(real.PurchaseMinimumCoefficientPercent!.Value,row.PurchaseMinimumCoefficientPercent!.Value,5);
         }
         market.Coefficients[1]=await coefficients.AddObservationAsync(1,Server,250,CoefficientSource.InGameAutomatic);
         var updated=await calculator.CalculateAsync(Item(),Server,market,allowRemoteCoefficient:false);
-        Assert.Equal(unknown.Scenarios[0].AdjustedRuneValue*2.5,updated.Scenarios[0].AdjustedRuneValue,6);
+        Assert.Equal(unknown.Scenarios[0].AdjustedRuneValue*2.5/(1 + 250 * .00007301888342961738),updated.Scenarios[0].AdjustedRuneValue,6);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class DefaultCrushingCoefficientTest
         var plan=new StockCraftPlanner(pricing).Calculate(item,2,new Dictionary<long,BigInteger>{{2,6}},market);
         var results=await new CrushingOpportunityProvider(calculator,pricing).EvaluateAsync(new(Server,[plan],market),default);
         var result=Assert.Single(results);
-        Assert.True(result.IsComplete);Assert.Equal(313.6,result.Revenue!.Value,6);
+        Assert.True(result.IsComplete);Assert.Equal(156.8 + 156.8/(1 + 100 * .00007301888342961738),result.Revenue!.Value,6);
         Assert.True(result.Evidence.Coefficient!.IsUnknown);Assert.Empty(await db.CoefficientObservations.ToArrayAsync());
     }
 

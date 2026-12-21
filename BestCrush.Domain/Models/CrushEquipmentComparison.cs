@@ -16,6 +16,8 @@ public sealed record CrushFmRuneUse(string Name, ForgemagingOutcome Outcome, int
 public sealed record CrushInitialEstimate(double Value, double CoefficientPercent, CoefficientSource Source,
     Characteristic? Focus, bool Reconstructed = false);
 
+public sealed record CrushCoefficientEstimate(double Percent, CoefficientSource Source);
+
 public enum CrushFocusEvidence { Legacy, Unknown, Request, MultipleRuneTypes }
 
 public sealed record CrushEquipmentComparison(
@@ -31,6 +33,8 @@ public sealed record CrushEquipmentComparison(
     // EstimatedValue / EstimatedFocus retain their historical JSON names. They
     // describe the calculation at the observed coefficient, never the prior quote.
     public CrushInitialEstimate? Initial { get; init; }
+    // A coefficient can be projected even when the roll or rune prices are missing.
+    public CrushCoefficientEstimate? PredictedCoefficient { get; init; }
     public CrushFocusEvidence FocusEvidence { get; init; }
     [JsonIgnore] public double? InitialDifference => ObtainedValue - Initial?.Value;
     public bool Crafted { get; init; }

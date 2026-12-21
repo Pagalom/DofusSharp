@@ -2639,7 +2639,7 @@ public sealed partial class DofusNetworkRoutingTest
             CreateAsync(Func<CurrentServerState,
                 EphemeralCandidateRosterGroupsState,
                 EphemeralCandidateRosterWireObserver>? observerFactory = null,
-                bool automaticRouting = false)
+                bool automaticRouting = false, GlobalSalesRepository? purchases = null)
         {
             TestDatabase database =
                 new();
@@ -2657,6 +2657,7 @@ public sealed partial class DofusNetworkRoutingTest
 
             services.AddScoped<
                 MarketPriceService>();
+            if (purchases is not null) services.AddSingleton(purchases);
             services.AddSingleton<WindowScopedNetworkEquipmentState>();
             services.AddSingleton<WindowServerAttributionState>();
 

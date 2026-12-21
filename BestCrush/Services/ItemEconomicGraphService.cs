@@ -138,7 +138,7 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
             var roll = request.Roll ?? CrushingRoll.Create(equipment!,
                 services.GetService<IBestCrushSettingsProvider>()?.CrushYieldEstimationMode ?? CrushYieldEstimationMode.Average);
             var estimate = ForgemagingCrushAssessment.EstimateRoll(equipment!.Level, roll, market.Runes,
-                new(100, null) { Source = CoefficientSource.InGameAutomatic, ResalePrices = market.ResalePrices });
+                new(100, null) { ResalePrices = market.ResalePrices });
             double? value = request.Choice is { } choice ? choice.ValueIn(estimate)
                 : estimate.Missing.Count == 0 ? estimate.Best?.Value : null;
             if (value is > 0 && double.IsFinite(value.Value)) valueAt100 = value;
@@ -301,14 +301,7 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
         return MarketPriceService.CheapestUnitQuote(item) is { Quantity: > 0 } quote ? (double)quote.Price / quote.Quantity : null;
     }
 
-    public static double CoefficientStepFactor(int level) => level switch
-    {
-        16 => 0.00001404584591678526,
-        50 => 0.00003792173756729123,
-        100 => 0.00007301888342961738,
-        196 => 0.00013561565258998634,
-        _ => 0.0000007022 * (level + 4)
-    };
+    public static double CoefficientStepFactor(int level) => CrushingCoefficient.StepFactor(level);
 
     private static string ProjectionDescription(int level) => level is 16 or 50 or 100 or 196
         ? "Projection approximative fondée sur les essais au même niveau."
@@ -319,11 +312,10 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
         if (!snapshot.CanCrush || snapshot.Level is < 1 or > 200 || snapshot.CoefficientPercent is not > 0 ||
             !double.IsFinite(snapshot.CoefficientPercent.Value)) return [];
         horizon = Math.Clamp(horizon, 0, MaximumProjectionHorizon);
-        double reciprocal = 1 / snapshot.CoefficientPercent.Value, k = CoefficientStepFactor(snapshot.Level);
         var offers = snapshot.KnownPurchaseOffers.Where(p => p > 0 && double.IsFinite(p)).Order().ToArray();
         return Enumerable.Range(0, horizon + 1).Select(n =>
         {
-            double coefficient = ProjectedCoefficient(reciprocal, k, n);
+            double coefficient = CrushingCoefficient.ForCrush(snapshot.Level, snapshot.CoefficientPercent, snapshot.CoefficientSource, n);
             double? purchase = ProjectedPurchaseCost(snapshot.PurchaseCost, offers, n);
             return new ItemEconomicGraphProjectionPoint(n, purchase, snapshot.CraftCost, coefficient,
                 snapshot.NetRuneValueAt100 is > 0 && double.IsFinite(snapshot.NetRuneValueAt100.Value)
@@ -331,23 +323,22 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
         }).ToArray();
     }
 
-    internal static ProfitableCrushForecast? ForecastProfitableCrushes(int level, double coefficient,
-        double currentNetRuneValue, double? cost, double fmCost, IReadOnlyList<double> sortedOffers)
+    internal static ProfitableCrushForecast? ForecastProfitableCrushes(int level, CoefficientObservation observation,
+        double firstNetRuneValue, double? cost, double fmCost, IReadOnlyList<double> sortedOffers)
     {
+        double coefficient = CrushingCoefficient.ForCrush(level, observation);
         double? firstCost = ProjectedPurchaseCost(cost, sortedOffers, 1);
         if (level is < 1 or > 200 || coefficient <= 0 || !double.IsFinite(coefficient) ||
-            currentNetRuneValue <= 0 || !double.IsFinite(currentNetRuneValue) ||
+            firstNetRuneValue <= 0 || !double.IsFinite(firstNetRuneValue) ||
             firstCost is not { } knownCost || knownCost < 0 || !double.IsFinite(knownCost) ||
             fmCost < 0 || !double.IsFinite(fmCost))
             return null;
 
-        double reciprocal = 1 / coefficient, k = CoefficientStepFactor(level);
-        double valueAt100 = currentNetRuneValue / (coefficient / 100);
-        if (!double.IsFinite(valueAt100)) return null;
-
-        // Yield declines while the cost stays flat or increases through the observed offers.
-        double AffordableCost(int iteration) =>
-            ProjectedRuneValue(ProjectedCoefficient(reciprocal, k, iteration), valueAt100) - fmCost;
+        // The displayed value already includes the first projection. Use it
+        // verbatim at iteration one, including at the break-even boundary.
+        double AffordableCost(int iteration) => (iteration == 1 ? firstNetRuneValue :
+            firstNetRuneValue * (CrushingCoefficient.ForCrush(level, observation.CoefficientPercent,
+                observation.Source, iteration) / coefficient)) - fmCost;
 
         int profitable = 0, limit = MaximumProjectionHorizon + 1;
         while (limit - profitable > 1)
@@ -364,8 +355,6 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
         double? priceCeiling = affordableCost > 0 ? Math.Ceiling(affordableCost) - 1 : null;
         return new(profitable, profitable == MaximumProjectionHorizon, priceCeiling);
     }
-
-    private static double ProjectedCoefficient(double reciprocal, double k, int iteration) => 1 / (reciprocal + iteration * k);
 
     private static double ProjectedRuneValue(double coefficient, double valueAt100) => coefficient / 100 * valueAt100;
 

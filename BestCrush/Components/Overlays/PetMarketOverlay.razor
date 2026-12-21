@@ -1,5 +1,8 @@
 @using BestCrush.Services
 @using BestCrush.Components.Pure
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+@implements IDisposable
 
 <section class="pet-market-overlay" aria-label="Achats et nourriture des familiers">
     <PetFoodSelector Stock="Report?.Stock" PriceTooltip="@(Report?.BestFoodValue is {} foodValue ? Report.FoodPriceTooltip(foodValue.Food.Id) : null)" Value="Report?.BestFoodValue" Loading="@(Report is null || !Report.AnalysisComplete)" ContextKey="@Report?.Server"
@@ -9,6 +12,9 @@
     </PetFoodSelector>
     <PetFoodBudget />
     <nav class="pet-copy-tools" aria-label="Listes à actualiser">
+        @if (_notice is not null){<small role="status">@_notice</small>}
+        <button disabled="@(_copying || Report is null)" title="Achats habituels" aria-label="Copier les achats habituels" @onclick="()=>CopyList(FoodList.Usual)"><i class="bi bi-clock-history"></i></button>
+        <button disabled="@(_copying || Report is null)" title="Opportunités" aria-label="Copier les opportunités" @onclick="()=>CopyList(FoodList.Opportunities)"><i class="bi bi-stars"></i></button>
         <button disabled="@(Report?.PetPriceChecks.Count is not >0)" aria-label="Copier les prix des familiers à actualiser"
             title="@($"Prix familier ({Report?.PetPriceChecks.Count??0})")" @onclick="CopyPetPrices">
             <i class="bi bi-heart" aria-hidden="true"></i><span>@(Report?.PetPriceChecks.Count??0)</span>
@@ -76,6 +82,58 @@
     [Parameter] public EventCallback<long> NextFoodRequested {get;set;}
     [Parameter] public EventCallback PreviousFoodRequested {get;set;}
     [Parameter] public EventCallback ResetFoodsRequested {get;set;}
+    private bool _copying;
+    private string? _notice;
+    private CancellationTokenSource? _copyOperation;
+    private string? _copyServer;
+
+    protected override void OnParametersSet()
+    {
+        if (_copyServer == Report?.Server) return;
+        _copyServer = Report?.Server;
+        CancelCopy();
+    }
+
+    private void CancelCopy()
+    {
+        _copyOperation?.Cancel();
+        _copyOperation?.Dispose();
+        _copyOperation = null;
+        _copying = false;
+        _notice = null;
+    }
+
+    public void Dispose() => CancelCopy();
+
+    private async Task CopyList(FoodList list)
+    {
+        if (Report is not {} report || _copying) return;
+        CancelCopy();
+        _copyOperation = new();
+        var token = _copyOperation.Token;
+        _copying = true;
+        try
+        {
+            var market = Services.GetRequiredService<PetFoodMarketService>();
+            var review = await market.ReviewAsync(report.Server, token);
+            var snapshot = await market.LoadAsync(report.Server, token);
+            if (token.IsCancellationRequested || Report?.Server != report.Server) return;
+            var hidden = Services.GetRequiredService<FoodRankingPreferences>().Hidden(report.Server);
+            var rows = review.Rank(snapshot.Rows, list, hidden, DateTime.UtcNow);
+            if (rows.Count == 0) _notice = "Liste vide";
+            else await CopyRequested.InvokeAsync(rows.Select(row => row.Food.Name));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception) { if (!token.IsCancellationRequested) _notice = "Copie indisponible"; }
+        finally { if (!token.IsCancellationRequested) _copying = false; }
+
+        if (_notice is null || token.IsCancellationRequested) return;
+        StateHasChanged();
+        try { await Task.Delay(1800, token); }
+        catch (OperationCanceledException) { return; }
+        if (!token.IsCancellationRequested) _notice = null;
+    }
+
     private Task CopyPetPrices()=>CopyRequested.InvokeAsync(Report?.PetPriceChecks.Select(c=>c.Name) ?? []);
     private Task CopyResourcePrices()=>CopyRequested.InvokeAsync(Report is {} report
         ? PetOpportunityService.FoodPriceNames(report.FoodPriceChecks,report.KnownFoodExperienceItems) : []);

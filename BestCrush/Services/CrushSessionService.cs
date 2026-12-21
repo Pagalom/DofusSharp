@@ -49,6 +49,7 @@ public sealed record NetworkCrushResultLine(
     internal ulong? FocusEffect { get; init; }
     internal CrushInitialEstimate? Initial { get; init; }
     internal CoefficientObservation? PriorCoefficient { get; init; }
+    internal int Iteration { get; init; } = 1;
 }
 
 public sealed record CrushSessionSnapshot(
@@ -944,6 +945,7 @@ public sealed class CrushSessionService
         CrushHistorySessionWriteModel?
             history = null;
         long capturedSessionId;
+        lines = CrushOperationAssessment.PrepareBatch(lines);
         var networkEquipment = lines.Select((line, index) => new CrushHistoryEquipmentWriteModel(
             line.EquipmentDofusDbId, equipments.GetValueOrDefault(line.EquipmentDofusDbId)?.Name ?? $"Objet #{line.EquipmentDofusDbId}",
             line.CoefficientPercent, CoefficientSource.InGameAutomatic, index + 1)
@@ -952,7 +954,9 @@ public sealed class CrushSessionService
             Comparison = new(null, line.Runes.Count == 0 ? 0 : null, null, 0, 0, 0, null,
                 line.Runes.Where(r => r.DofusDbId > 0 && r.Quantity > 0).GroupBy(r => r.DofusDbId)
                     .Select(g => new CrushRuneComparison(runesById.GetValueOrDefault(g.Key)?.Name ?? $"Rune #{g.Key}",
-                        null, g.Sum(r => r.Quantity)) { DofusDbId = g.Key }).ToArray()) { CostsAvailable = false, Initial = line.Initial,
+                        null, g.Sum(r => r.Quantity)) { DofusDbId = g.Key }).ToArray()) { CostsAvailable = false,
+                    Initial = CrushOperationAssessment.InitialQuote(line, equipments.GetValueOrDefault(line.EquipmentDofusDbId)?.Level),
+                    PredictedCoefficient = CrushOperationAssessment.Prediction(line, equipments.GetValueOrDefault(line.EquipmentDofusDbId)?.Level),
                     FocusEvidence = CrushFocusEvidence.Unknown }
         }).ToArray();
 

@@ -75,7 +75,7 @@ public sealed class OverlayEquipmentSearchTest
         void Check(string label, double strength)
         {
             Assert.Equal(label, data.Profitability!.RollLabel);
-            var expected = new CrushService(database).GetCrushResult(new(){{Characteristic.Strength,strength}},100,1).Single().Value;
+            var expected = new CrushService(database).GetCrushResult(new(){{Characteristic.Strength,strength}},100,1 / (1 + 100 * .00007301888342961738)).Single().Value;
             Assert.Equal(expected, data.Profitability.Scenario(null)!.Runes.Single().Value, 6);
         }
         Check("Jet minimum", 10);

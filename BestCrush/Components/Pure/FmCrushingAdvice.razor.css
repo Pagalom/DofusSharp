@@ -7,6 +7,11 @@
 .fm-choice select { min-width:0; max-width:16em; background:#152429; color:#f3f0e7; border:1px solid #687c75; border-radius:4px; padding:.3em; font:inherit; }
 .fm-verdict { flex:1 1 auto; justify-content:flex-end; }
 .fm-best { color:#f3f0e7; }
+.fm-rune-selector { user-select:none; cursor:pointer; position:relative; display:inline-flex; align-items:center; gap:.45em; border:1px solid #687c75; border-radius:4px; background:#152429; color:#f3f0e7; padding:.25em .45em; }
+.fm-rune-selector i { color:#e7c174; font-size:.8em; }
+.fm-rune-selector:focus-within, .fm-rune-selector:hover { border-color:#e7c174; }
+.fm-rune-selector select { position:absolute; inset:0; width:100%; height:100%; cursor:pointer; opacity:0; font:inherit; }
+.fm-rune-selector option { background:#152429; color:#f3f0e7; }
 .fm-best img { flex:none; object-fit:contain; }
 .fm-values { flex-basis:100%; font-size:.9em; color:#bdcbc9; }
 .fm-values b { color:#f3f0e7; }

@@ -38,7 +38,8 @@ public sealed class CrushingMultiplierTest
                 ParameterView.FromDictionary(new Dictionary<string, object?>
                 {
                     ["Level"] = 90, ["Percent"] = percent, ["Source"] = source, ["IncludePercent"] = true,
-                    ["Stat"] = Characteristic.Strength, ["Focus"] = focus
+                    ["Stat"] = Characteristic.Strength, ["Focus"] = focus,
+                    ["ObservedAtUtc"] = new DateTime(2026, 12, 21, 12, 0, 0, DateTimeKind.Local).ToUniversalTime()
                 }))).ToHtmlString()));
 
         var assumed = await Render(CoefficientSource.Unknown, null, null);
@@ -49,7 +50,11 @@ public sealed class CrushingMultiplierTest
         Assert.DoesNotContain("[", known);
         var projected = await Render(CoefficientSource.DofocusInitial, 102, Characteristic.Vitality);
         Assert.Contains("crush-multiplier dofocus", projected);
-        Assert.Contains($"102 % · ×{.69:0.00}", projected);
+        Assert.Contains($"~{101.32:0.##} % · ×{.68:0.00}", projected);
+        Assert.DoesNotContain("→", projected);
+        Assert.Contains("précédent coeff réel : 102% date : 21/12/26", projected);
+        Assert.DoesNotContain("précédent coeff réel", known);
+        Assert.DoesNotContain("précédent coeff réel", assumed);
         // 1.389015 / 2 rounds to 0.69, whereas 1.39 / 2 would round to 0.70.
         var fractional = await Render(CoefficientSource.Manual, 102.89, Characteristic.Vitality);
         Assert.Contains($"×{.69:0.00}", fractional);

@@ -1,0 +1,118 @@
+@using System.Globalization
+@using BestCrush.Components.Overlays
+@using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
+
+<span class="coefficient-editor @(Preview.HasValue ? "simulated" : null)"
+      @onclick:stopPropagation @oncontextmenu="Reset" @oncontextmenu:preventDefault @oncontextmenu:stopPropagation>
+    <span class="coefficient-wheel" @onwheel="Wheel" @onwheel:stopPropagation>
+        @if (_editing)
+        {
+            <input @ref="_field" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
+                   aria-label="Simuler le coefficient en pourcentage" maxlength="12"
+                   value="@_text" placeholder="@_placeholder" aria-invalid="@(_text.Length > 0 && !TryRead(_text, out _))"
+                   @oninput="Edit" @onblur="Commit" @onkeydown="KeyDown" @onkeydown:stopPropagation />
+            <span>%</span>
+        }
+        else
+        {
+            <button type="button" class="coefficient-trigger" aria-label="Simuler le coefficient"
+                    @onclick="Start" @onclick:stopPropagation @onclick:preventDefault>
+                @if (Preview is { } preview)
+                {
+                    <span title="Simulation · Clic droit pour rétablir">@($"{preview:0.##########} %")</span>
+                }
+                else if (Compact)
+                {
+                    <MarketFreshnessIcon IsDofocus="@(Source == CoefficientSource.DofocusInitial)" WideTooltip="true"
+                        IsUnknown="@CrushingCoefficient.IsUnknown(Value, Source)" LabelOverride="@CoefficientValue.Tooltip(Value, Source, ObservedAtUtc)">
+                        <text>@CoefficientValue.Label(Level, Value, Source, compact: true)</text>
+                    </MarketFreshnessIcon>
+                }
+                else
+                {
+                    <CoefficientValue Level="Level" Value="Value" Source="Source" ObservedAtUtc="ObservedAtUtc" FloatingTooltip="true" />
+                }
+            </button>
+        }
+    </span>
+    <CrushMultiplier Level="Level" Percent="@(Preview ?? Value)" Source="@(Preview.HasValue ? CoefficientSource.Manual : Source)" />
+</span>
+
+@code {
+    [Parameter] public int Level { get; set; }
+    [Parameter] public double? Value { get; set; }
+    [Parameter] public CoefficientSource? Source { get; set; }
+    [Parameter] public DateTime? ObservedAtUtc { get; set; }
+    [Parameter] public double? Preview { get; set; }
+    [Parameter] public EventCallback<double?> PreviewChanged { get; set; }
+    [Parameter] public bool Compact { get; set; }
+
+    private ElementReference _field;
+    private bool _editing, _focus;
+    private double? _before;
+    private string _text = "", _placeholder = "";
+
+    private void Start()
+    {
+        _before = Preview;
+        _placeholder = (Preview ?? CrushingCoefficient.ForCrush(Level, Value, Source)).ToString("0.##");
+        _text = "";
+        _editing = _focus = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focus || !_editing) return;
+        _focus = false;
+        await _field.FocusAsync(preventScroll: true);
+    }
+
+    internal static bool TryRead(string raw, out double percent)
+    {
+        string number = raw.Trim();
+        if (number.EndsWith('%')) number = number[..^1].TrimEnd();
+        return double.TryParse(number.Replace(',', '.'), NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out percent) && double.IsFinite(percent) && percent > 0;
+    }
+
+    internal static double Adjust(double current, double delta, bool shift)
+    {
+        if (delta == 0) return current;
+        double next = Math.Round(current - Math.Sign(delta) * (shift ? 10 : 1), 10);
+        return Math.Max(Math.Min(current, .01), next);
+    }
+
+    private Task Wheel(WheelEventArgs args)
+    {
+        double delta = args.DeltaY != 0 ? args.DeltaY : args.ShiftKey ? args.DeltaX : 0;
+        if (delta == 0 || args.CtrlKey) return Task.CompletedTask;
+        double current = _editing && TryRead(_text, out var typed) ? typed :
+            Preview ?? Math.Max(.01, Math.Round(CrushingCoefficient.ForCrush(Level, Value, Source), 2));
+        double next = Adjust(current, delta, args.ShiftKey);
+        if (_editing) _text = next.ToString("0.##########");
+        return PreviewChanged.InvokeAsync(next);
+    }
+
+    private Task Edit(ChangeEventArgs args)
+    {
+        _text = args.Value?.ToString() ?? "";
+        return TryRead(_text, out double value) ? PreviewChanged.InvokeAsync(value) : Task.CompletedTask;
+    }
+
+    private Task Finish(double? value)
+    {
+        _editing = _focus = false;
+        return PreviewChanged.InvokeAsync(value);
+    }
+
+    private Task Commit() => _editing
+        ? Finish(TryRead(_text, out double value) ? value : _before) : Task.CompletedTask;
+    private Task Reset() => Finish(null);
+    private Task KeyDown(KeyboardEventArgs args) => args.Key switch
+    {
+        "Enter" => Commit(),
+        "Escape" => Finish(_before),
+        _ => Task.CompletedTask
+    };
+}

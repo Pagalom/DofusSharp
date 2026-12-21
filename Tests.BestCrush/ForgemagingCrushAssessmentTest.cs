@@ -55,6 +55,49 @@ public sealed class ForgemagingCrushAssessmentTest
     }
 
     [Fact]
+    public void SuggestionsRankDistinctAffordableRunesAndKeepTheSelectedFocus()
+    {
+        var session = Session();
+        session.Budget = 15;
+        var runes = Enumerable.Range(1, 15).Select(id => Force() with { Id = id, UnitPrice = 16 - id }).ToArray();
+        var context = Context((1, 1, 20));
+        var plan = CrushingPreparationPlanner.Plan(session, runes, context);
+        Assert.Equal(Enumerable.Range(6, 10).Reverse().Select(id => (long)id),
+            plan.Suggestions.Select(s => s.Rune.Id));
+        Assert.Same(plan.Suggestions[0], plan.Next);
+        Assert.All(plan.Suggestions, step => Assert.True(step.EstimatedNetGain > 0));
+        Assert.Same(plan, plan.SelectRune(1));
+        var chosen = plan.SelectRune(9);
+        Assert.Equal(9, chosen.Next!.Rune.Id);
+        Assert.Same(plan.Suggestions, chosen.Suggestions);
+        Assert.Equal(15, plan.Next!.Rune.Id);
+        session.Budget = 2;
+        var manual = CrushingPreparationPlanner.Plan(session, runes, context, new CrushingFocusChoice(Characteristic.Strength));
+        Assert.Equal(2, manual.Suggestions.Count);
+        Assert.All(manual.Suggestions, step => Assert.Equal(Characteristic.Strength, step.OnCriticalSuccess.Focus));
+        session.Budget = 0;
+        Assert.Empty(CrushingPreparationPlanner.Plan(session, runes, context).Suggestions);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(5)]
+    [InlineData(12)]
+    public void MenuOnlyIncludesProfitableAttempts(int profitable)
+    {
+        var session = Session();
+        session.Sink = 0;
+        var runes = Enumerable.Range(1, 15).Select(id => Force() with { Id = id, UnitPrice = id <= profitable ? 3 : 20 }).ToArray();
+        var plan = CrushingPreparationPlanner.Plan(session, runes, Context((1, 1, 11)));
+        Assert.Equal(Math.Min(profitable, 10), plan.Suggestions.Count);
+        Assert.All(plan.Suggestions, step => Assert.True(step.EstimatedNetGain > 0));
+        Assert.Same(plan.Suggestions.FirstOrDefault(), plan.Next);
+        Assert.Same(plan, plan.SelectRune(15));
+    }
+
+    [Fact]
     public void PreparationCanStopForRiskBudgetOrMissingPrices()
     {
         var session = Session();
@@ -64,6 +107,7 @@ public sealed class ForgemagingCrushAssessmentTest
         var risky = CrushingPreparationPlanner.Plan(session, [expensive], context);
         Assert.Equal(PreparationStatus.Stop, risky.Status);
         Assert.Null(risky.Next);
+        Assert.Empty(risky.Suggestions);
         Assert.Contains("Conservez le jet actuel", risky.StopReason);
 
         var cheap = CrushingPreparationPlanner.Plan(session, [Force()], context).Next!;

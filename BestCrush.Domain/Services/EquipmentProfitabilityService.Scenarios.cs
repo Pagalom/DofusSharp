@@ -4,6 +4,32 @@ namespace BestCrush.Domain.Services;
 
 public sealed partial class EquipmentProfitabilityService
 {
+    // Display only. Output quantities and unit-price valuations are linear in the
+    // coefficient. Always start from the real snapshot, never a previous preview.
+    public EquipmentProfitabilityResult PreviewCoefficient(EquipmentProfitabilityResult actual, double percent)
+    {
+        if (!double.IsFinite(percent) || percent <= 0) throw new ArgumentOutOfRangeException(nameof(percent));
+        var equipment = actual.Equipment;
+        var simulated = new CoefficientObservation
+        {
+            DofusDbId = equipment.DofusDbId, ServerName = actual.Coefficient?.ServerName ?? "",
+            Source = CoefficientSource.Manual, CoefficientPercent = percent, ObservedAtUtc = DateTime.MinValue
+        };
+        var scenarios = actual.Scenarios.Select(s =>
+        {
+            double ratio = percent / CrushingCoefficient.ForCrush(equipment.Level, s.Coefficient);
+            var quantities = s.Runes.ToDictionary(k => k.Key, k => k.Value * ratio);
+            var values = s.RuneValues.ToDictionary(k => k.Key, k => k.Value with
+            {
+                Value = k.Value.Value * ratio,
+                UnitValuation = k.Value.UnitValuation is { } unit ? unit with { Quantity = unit.Quantity * ratio } : null
+            });
+            return BuildScenario(equipment, simulated, s.Cost, s.CraftCost, s.FocusedCharacteristic,
+                quantities, values, [], new Dictionary<(long, int), MarketPriceObservation>(), includeThresholds: false);
+        }).ToArray();
+        return actual with { Coefficient = simulated, Scenarios = scenarios };
+    }
+
     private EquipmentProfitabilityScenario
         BuildScenario(
             Equipment equipment,
@@ -114,7 +140,7 @@ public sealed partial class EquipmentProfitabilityService
                     runePrices,
                     itemCost.Price,
                     targetRoi,
-                    coefficient.CoefficientPercent
+                    CrushingCoefficient.ForCrush(equipment.Level, coefficient)
                 )
                 : null;
 
@@ -128,7 +154,7 @@ public sealed partial class EquipmentProfitabilityService
                             runePrices,
                             craftThresholdCost,
                             targetRoi,
-                            coefficient.CoefficientPercent
+                            CrushingCoefficient.ForCrush(equipment.Level, coefficient)
                         )
                         : null;
 

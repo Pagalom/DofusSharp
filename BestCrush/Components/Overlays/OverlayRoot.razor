@@ -39,7 +39,7 @@
             {
                 var normal=comparison.Scenario(null);var best=comparison.BestFocus;
                 var coefficient = comparison.Crushing?.Coefficient;
-                <div class="comparison-scroll"><table class="runes-table"><thead><tr><th>Rune</th><th title="Multiplicateur selon le focus sélectionné">×</th><th>Sans focus</th><th>Avec focus</th></tr></thead><tbody>
+                <div class="comparison-scroll"><table class="runes-table"><thead><tr><th>Rune</th><th>Sans focus</th><th>Avec focus</th></tr></thead><tbody>
                 @foreach(var rune in RuneChoices(comparison))
                 {
                     var scenario=comparison.Scenario(rune.Characteristic);
@@ -48,13 +48,15 @@
                     var focused=RuneQuantity(scenario,rune.DofusDbId);var focusValue=RunePrice(scenario,rune.DofusDbId);
                     <tr>
                         <td><MarketFreshnessIcon Freshness="@(OverlayMarketFreshness.Oldest(unit?.UsedObservations) is {} at ? PetDataFreshness.Price(at) : DataFreshness.Stale)" LabelOverride="@(OverlayMarketFreshness.Oldest(unit?.UsedObservations)?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")??"")" /><button class="copy-name" @onclick="()=>Copy([rune.Name])">@rune.Name</button></td>
-                        <td><CrushMultiplier Level="comparison.Item.Level" Percent="coefficient?.CoefficientPercent" Source="coefficient?.Source"
-                                             Stat="rune.Characteristic" Focus="Data.Selection.Focus" /></td>
                         <td><button class="value-button @(best is not null && best.FocusedCharacteristic is null && normal==best?"best":null)" title="@(normal is null?MissingCrush(comparison):"Choisir sans focus")" disabled="@(normal is null)" @onclick="()=>SelectFocus(comparison,null)"><strong>@Money(RuneSaleValuation.AfterListingTax(value?.Value))</strong><small>@if(basic is not null){<text>× @Number(basic) · </text>}@UnitMoney(basic>0?value?.Value/basic:unit?.Value) / u</small></button></td>
                         <td><button class="value-button @(best is not null && ReferenceEquals(best,scenario)?"best":null) @(Data.Selection.Focus==rune.Characteristic?"selected":null)" title="@(scenario is null?MissingCrush(comparison):"Choisir ce focus")" disabled="@(scenario is null)" @onclick="()=>SelectFocus(comparison,rune.Characteristic)"><strong>@Money(RuneSaleValuation.AfterListingTax(focusValue?.Value))</strong><small>@if(focused is not null){<text>× @Number(focused) · </text>}@UnitMoney(focused>0?focusValue?.Value/focused:unit?.Value) / u</small></button></td>
                     </tr>
                 }
-                </tbody><tfoot><tr><td colspan="2">Total sans focus</td><td><button class="value-button @(best is not null && best.FocusedCharacteristic is null?"best":null) @(Data.Selection.Focus is null?"selected":null)" disabled="@(normal is null)" @onclick="()=>SelectFocus(comparison,null)">@Money(comparison.NetRuneValue(null))</button></td><td><button class="value-button @(!Data.Selection.ManualFocus?"selected":null)" disabled="@(!Data.Selection.ManualFocus)" @onclick="()=>RestoreAutoFocus(comparison)">Auto</button></td></tr></tfoot></table></div>
+                </tbody><tfoot><tr>
+                    <td><span class="crush-total-label">Total sans focus
+                        <CrushMultiplier Level="comparison.Item.Level" Percent="coefficient?.CoefficientPercent" Source="coefficient?.Source" />
+                    </span></td>
+                    <td><button class="value-button @(best is not null && best.FocusedCharacteristic is null?"best":null) @(Data.Selection.Focus is null?"selected":null)" disabled="@(normal is null)" @onclick="()=>SelectFocus(comparison,null)">@Money(comparison.NetRuneValue(null))</button></td><td><button class="value-button @(!Data.Selection.ManualFocus?"selected":null)" disabled="@(!Data.Selection.ManualFocus)" @onclick="()=>RestoreAutoFocus(comparison)">Auto</button></td></tr></tfoot></table></div>
             }
             else if(popup.FoodLots is {} foodLots)
             {<PetFoodLotTable Row="foodLots" />}
@@ -109,7 +111,7 @@
                 }
                 </div>
             }
-            @if(Data.Profitability is { } profit)
+            @if(Data.DisplayProfitability is { } profit)
             {
                 var route=Data.Selection.Route;var focus=Data.Selection.Focus;var scenario=profit.Scenario(focus);
                 var crushing=ProfitabilityOverlaySnapshot.IsCrushing(route);
@@ -119,7 +121,16 @@
                     <small>Niv. @profit.Item.Level ·
                     @if(profit.Item is Equipment){<button class="roll-selector" title="Choisir le jet" @onclick="ToggleRoll">@profit.RollLabel <i class="bi bi-chevron-down"></i></button>}
                     else{<span>@profit.RollLabel</span>}
-                    @if(crushing){<text> · </text>@if(profit.Crushing?.Coefficient is {IsUnknown:false} coefficient){<MarketFreshnessIcon IsDofocus="@(coefficient.Source==CoefficientSource.DofocusInitial)" LabelOverride="@(coefficient.Source==CoefficientSource.DofocusInitial?"Dofocus":coefficient.ObservedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))"><text>@coefficient.CoefficientPercent.ToString("N2")%</text></MarketFreshnessIcon>}else{<MarketFreshnessIcon IsUnknown="true" LabelOverride="INCONNUE"><text>[100 %]</text></MarketFreshnessIcon>}} @if(profit.ActualRollUnavailable){<i class="bi bi-exclamation-circle warning" title="Jet non reçu : ouvrez l’inventaire dans Dofus."></i>}</small>
+                    @if (crushing)
+                    {
+                        var coefficient = Data.Profitability?.Crushing?.Coefficient;
+                        <text> · </text><span class="crush-rate">
+                            <CoefficientEditor @key="(profit.Server, profit.Item.DofusDbId)" Compact="true" Level="profit.Item.Level"
+                                Value="coefficient?.CoefficientPercent" Source="coefficient?.Source" ObservedAtUtc="coefficient?.ObservedAtUtc"
+                                Preview="Data.PreviewFor(profit.Server, profit.Item.DofusDbId)"
+                                PreviewChanged="value => Data.PreviewCoefficient(profit.Server, profit.Item.DofusDbId, value)" />
+                        </span>
+                    } @if(profit.ActualRollUnavailable){<i class="bi bi-exclamation-circle warning" title="Jet non reçu : ouvrez l’inventaire dans Dofus."></i>}</small>
                 </span>
                 @if (profit.Item is Equipment)
                 {
@@ -162,7 +173,7 @@
                 @if(crushing)
                 {
                     var runes=new OverlayPopup($"runes:{profit.FocusId}","Comparer les focus",[],profit);
-                    <button class="metric hoverable" @onpointerenter="()=>Hover(runes)" @onpointerleave="()=>Host.LeavePopup(runes.Key)" @onclick="()=>Copy(OverlayMarketFreshness.OutdatedNames(profit.RuneChecks))"><span>Runes · @(focus is { } focused ? BestCrush.Components.Pages.ForgemagingWorkspace.StatName(focused) : "sans focus") · <CrushMultiplier Level="profit.Item.Level" Percent="profit.Crushing?.Coefficient?.CoefficientPercent" Source="profit.Crushing?.Coefficient?.Source" /></span><strong>@Money(profit.NetRuneValue(focus))</strong></button>
+                    <button class="metric hoverable" @onpointerenter="()=>Hover(runes)" @onpointerleave="()=>Host.LeavePopup(runes.Key)" @onclick="()=>Copy(OverlayMarketFreshness.OutdatedNames(profit.RuneChecks))"><span>Runes · @(focus is { } focused ? BestCrush.Components.Pages.ForgemagingWorkspace.StatName(focused) : "sans focus")</span><strong>@Money(profit.NetRuneValue(focus))</strong></button>
                 }
                 else
                 {
@@ -199,7 +210,7 @@
             }
         }
         else if(window.Kind==WorkspaceOverlayKind.Foods)
-        {<PetFoodMarketTable Server="@Data.PetMarketServer" Show80="false" Overlay="true" AllowHiding="true" IsActive="window.Visible" />}
+        {<PetFoodMarketTable CopyRequested="Copy" Server="@Data.PetMarketServer" Show80="false" Overlay="true" AllowHiding="true" IsActive="window.Visible" />}
         else if(window.Kind==WorkspaceOverlayKind.Pets)
         {
             <PetMarketOverlay OpenFoodsRequested="()=>Host.Show(WorkspaceOverlayKind.Foods)" Report="Data.PetReport" ServerKnown="Data.PetServerKnown" Error="@Data.PetError" CopyRequested="Copy"
@@ -224,7 +235,7 @@
                     }
                     else if (card.Forgemaging is { Advice: { } fmPlan } fmTable)
                     {
-                        <small class="muted">@subtitle · <CrushMultiplier Level="fmTable.Session.Level" Percent="fmPlan.CoefficientPercent" Source="fmPlan.Source" IncludePercent="true" /></small>
+                        <small class="muted">@subtitle · <CrushMultiplier Level="fmTable.Session.Level" Percent="fmPlan.CoefficientPercent" Source="fmPlan.Source" ObservedAtUtc="fmPlan.ObservedAtUtc" IncludePercent="true" /></small>
                     }
                     else{<small class="muted">@subtitle</small>}
                 }
@@ -238,7 +249,8 @@
                     @if (table.Advice is { } advicePlan)
                     {
                         <FmCrushingAdvice Session="table.Session" Plan="advicePlan" Choice="table.Choice" Compact="true"
-                            ChoiceChanged="choice => Data.ChooseFmFocus(table.Session.GameRecordingId, choice)" />
+                            ChoiceChanged="choice => Data.ChooseFmFocus(table.Session.GameRecordingId, choice)"
+                            RuneChanged="id => Data.ChooseFmRune(advicePlan, id)" />
                     }
                     @if (!table.Paused)
                     {

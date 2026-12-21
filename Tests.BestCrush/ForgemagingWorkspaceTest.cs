@@ -101,6 +101,8 @@ public sealed class ForgemagingWorkspaceTest
         Assert.Contains("+ Exo", catalogue);
         Assert.Matches("Prix de vente conseillé</dt>\\s*<dd[^>]*>99 K", catalogue);
         Assert.Contains("Total kamas sans focus", catalogue);
+        Assert.DoesNotMatch("(?s)<tbody[^>]*>.*?crush-multiplier.*?</tbody>", catalogue);
+        Assert.DoesNotContain("Multiplicateur selon le focus", catalogue);
         Assert.Contains("img/runes/78043.png", catalogue);
         Assert.Contains(">10 K</td>", catalogue);
         Assert.DoesNotContain(">998 K</td>", catalogue);
@@ -124,16 +126,17 @@ public sealed class ForgemagingWorkspaceTest
         Assert.Single(Regex.Matches(before, ">Rentabilité<"));
         Assert.Single(Regex.Matches(before, ">Valeur des runes<"));
         Assert.Single(Regex.Matches(before, ">Coefficient<"));
-        Assert.Contains($"{507.6:N0} K</strong>", before);
+        const double scale = 1 / (1 + 200 * 204 * .0000007022);
+        Assert.Contains($"{607.6 * scale - 100:N0} K</strong>", before);
         Assert.DoesNotContain("350 K</strong>", before);
 
         var setPreset = typeof(CrushingItemDetail).GetMethod("SetPreset", Hidden)!;
         var maximum = Enum.Parse(setPreset.GetParameters().Single().ParameterType, "Maximum");
         await renderer.Dispatcher.InvokeAsync(() => (Task)setPreset.Invoke(capture.CrushingDetail, [maximum])!);
         var after = await CardHtml();
-        Assert.Contains($"{1195.6:N0} K</strong>", after);
-        Assert.Contains($"{1095.6:N0} K</strong>", after);
-        Assert.Contains($"{1095.6:N1} %</strong>", after);
+        Assert.Contains($"{1195.6 * scale:N0} K</strong>", after);
+        Assert.Contains($"{1195.6 * scale - 100:N0} K</strong>", after);
+        Assert.Contains($"{1195.6 * scale - 100:N1} %</strong>", after);
     }
 
     [Theory]
@@ -167,7 +170,7 @@ public sealed class ForgemagingWorkspaceTest
                 ["Equipment"] = item, ["ServerName"] = "A", ["InitiallyExpanded"] = expanded,
                 ["Identity"] = (RenderFragment)(builder => builder.AddContent(0, item.Name)),
                 ["Mode"] = mode,
-                ["Coefficient"] = new CoefficientObservation { DofusDbId = 1, ServerName = "A", ObservedAtUtc = DateTime.UtcNow, CoefficientPercent = 392, Source = CoefficientSource.DofocusInitial },
+                ["Coefficient"] = new CoefficientObservation { DofusDbId = 1, ServerName = "A", ObservedAtUtc = new DateTime(2026, 12, 21, 12, 0, 0, DateTimeKind.Local).ToUniversalTime(), CoefficientPercent = 392, Source = CoefficientSource.DofocusInitial },
                 ["Purchase"] = EconomicTestData.Price(1, 1, purchase, type: MarketObjectType.Equipment),
                 ["Craft"] = new CraftCostResult([new(2, "Bois", 1, new MarketPurchaseResult(craft, 1, 1, new Dictionary<int,int>()))]),
                 ["RankedSummary"] = new CrushingResultSummary(607259, 607259 - cost, cost)
@@ -181,7 +184,7 @@ public sealed class ForgemagingWorkspaceTest
         Assert.Contains($"</i>{chosen}</small>", header);
         Assert.Contains($"data-bs-title=\"{37926:+#,0} K · {6.7:+0.0} %\"", header);
         Assert.Contains($"data-bs-title=\"-{380741:#,0} K · -{38.5:0.0} %\"", header);
-        Assert.Contains("data-bs-title=\"Dofocus\"", header);
+        Assert.Contains("data-bs-title=\"précédent coeff réel : 392% date : 21/12/26\"", header);
         Assert.DoesNotContain("Prix de vente conseillé", header);
         var expandedCard = await Render(true);
         var split = expandedCard.Split("</summary>");
@@ -441,8 +444,20 @@ public sealed class ForgemagingWorkspaceTest
             await Until(() => Field<ForgemagingSession?>(capture.Workspace, "_session") is null);
             Assert.Contains("Dernière FM", WebUtility.HtmlDecode(await Html()));
             Assert.DoesNotContain("Manuel", WebUtility.HtmlDecode(await Html()));
-            Deposit();
-            await Until(() => Field<ForgemagingSession?>(capture.Workspace, "_session") is not null);
+            // The same item enters the crusher. The shared description carries a UID,
+            // but no pool. It must not start a new visit or replace the paused receipt.
+            long activation = live.View("A").Activation;
+            void DepositWithoutPool()
+            {
+                live.Observe(Wire("C→S", "jys", [..V(1,500), ..V(3,1), ..V(13,500)]));
+                live.Observe(Wire("S→C", "kch", [..description[5..], ..V(13,500)]));
+            }
+            DepositWithoutPool();
+            live.Observe(Wire("S→C", "kbr", []));
+            live.Observe(Wire("S→C", "jyz", V(1,166)));
+            DepositWithoutPool();
+            await Until(() => live.View("A").CanTrack && Field<ForgemagingSession?>(capture.Workspace, "_session") is not null);
+            Assert.Equal(activation + 1, live.View("A").Activation);
             Assert.DoesNotContain(live.View("A").Session!.Lines, l => l.Characteristic == Characteristic.Chance);
             Assert.NotEqual(visit, live.View("A").Visit);
             Assert.Equal(2, live.View("A").Session!.Attempts.Count);

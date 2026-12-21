@@ -55,6 +55,8 @@ public sealed partial class OverlayWorkspaceService
     }
     private void PetInputsChanged(){Interlocked.Increment(ref _petRevision);_petDirty=true;_petLoadedAt=default;_petRetryAfter=default;}
     public void OverlayVisibilityChanged(WorkspaceOverlayKind kind,bool visible){if(kind==WorkspaceOverlayKind.Pets)_petsRequested=visible;if(kind==WorkspaceOverlayKind.Runes)_runesRequested=visible;}
+    public void ChooseFmRune(CrushingPreparationPlan displayed, long runeId) =>
+        fm.ChooseCrushingRune(displayed, runeId);
     public void ChooseFmFocus(string? recording, CrushingFocusChoice? choice) =>
         fm.ChooseCrushingFocus(recording, choice);
     private IReadOnlyDictionary<int,BreedingSpecies> _mountSpecies=new Dictionary<int,BreedingSpecies>();

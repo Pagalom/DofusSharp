@@ -133,7 +133,7 @@ public sealed record ProfitabilityOverlaySnapshot(IItem Item, string Server, str
             return null;
 
         var offers = route == OverlayRoute.PurchaseCrush ? PurchaseOffers : [];
-        return ItemEconomicGraphService.ForecastProfitableCrushes(Item.Level, scenario.Coefficient.CoefficientPercent,
+        return ItemEconomicGraphService.ForecastProfitableCrushes(Item.Level, scenario.Coefficient,
             scenario.AdjustedRuneValue, Cost(route), FmCost, offers);
     }
     public static bool IsCrushing(OverlayRoute route) => route is OverlayRoute.PurchaseCrush or OverlayRoute.CraftCrush;
