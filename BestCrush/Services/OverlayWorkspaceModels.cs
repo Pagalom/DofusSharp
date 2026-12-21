@@ -72,6 +72,7 @@ public sealed record OverlayPopup(string Key, string Title, IReadOnlyList<Overla
     public PetFoodMarketRow? FoodLots {get;init;}
     public long? MarketItemId {get;init;}
     public string? MarketGroup {get;init;}
+    internal OverlayEquipmentIndicators? SummaryIndicators { get; init; }
     public string? MarketServer {get;init;}
     public OverlayRoute? CheckRoute {get;init;}
     public DofusClientWindowKey? TargetWindow {get;init;}
@@ -79,6 +80,7 @@ public sealed record OverlayPopup(string Key, string Title, IReadOnlyList<Overla
     // Layouts belong to a popup family, never to an ephemeral item/focus GUID.
     internal OverlayLayoutKind LayoutKind => Comparison is not null ? OverlayLayoutKind.PopupRunes : Key.Split(':', 2)[0] switch
     {
+        "summary" => OverlayLayoutKind.PopupSummary,
         "craft" => OverlayLayoutKind.PopupCraft,
         "purchase" => OverlayLayoutKind.PopupPurchase,
         "checks" => OverlayLayoutKind.PopupPrices,

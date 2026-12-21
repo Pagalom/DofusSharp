@@ -113,8 +113,11 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
         {
             if(!string.Equals(popup.MarketServer,workspace.EquipmentSearchServer,StringComparison.OrdinalIgnoreCase) ||
                 popup.TargetWindow!=workspace.TargetWindow)return popup;
-            if(workspace.EquipmentSearch.Indicators.TryGetValue(id,out var indicators) && indicators.Loaded &&
-                indicators.Groups.FirstOrDefault(indicator=>indicator.Key==group) is {} indicator)
+            if (!workspace.EquipmentSearch.Indicators.TryGetValue(id, out var indicators) || !indicators.Loaded)
+                return popup;
+            if (group == "summary")
+                return ReferenceEquals(popup.SummaryIndicators, indicators) ? popup : popup with { SummaryIndicators = indicators };
+            if (indicators.Groups.FirstOrDefault(indicator=>indicator.Key==group) is {} indicator)
                 return WithLines(popup,indicator.Lines);
             return popup;
         }

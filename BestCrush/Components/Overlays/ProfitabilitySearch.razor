@@ -42,14 +42,18 @@
     {<small class="search-status" role="status"><i class="bi bi-hourglass-split" aria-hidden="true"></i> Analyse en cours…</small>}
     else if(!OwnedOpen && Search.HasSearched && Search.Error is null)
     {
-        <button type="button" class="results-toggle" aria-expanded="@Search.ResultsOpen.ToString().ToLowerInvariant()" @onclick="()=>Search.ResultsOpen=!Search.ResultsOpen"><i class="bi @(Search.ResultsOpen ? "bi-chevron-down" : "bi-chevron-right")"></i> Résultats <span>@Search.Results.Count</span><small>@(Search.Results.Count == 1 ? RollLabel(Search.Results.First().DofusDbId) : Data.DefaultSimulation.Label)</small></button>
+        <button type="button" class="results-toggle" aria-expanded="@Search.ResultsOpen.ToString().ToLowerInvariant()" @onclick="()=>Search.ResultsOpen=!Search.ResultsOpen"><i class="bi @(Search.ResultsOpen ? "bi-chevron-down" : "bi-chevron-right")"></i> Résultats <span>@Search.Results.Count</span></button>
         @if(Search.ResultsOpen && !Search.FiltersOpen)
         {
             <div class="search-results" aria-label="Résultats de recherche">
                 @foreach(var item in Search.Results.Take(Search.VisibleCount))
                 {
-                    <div class="search-result-row">
-                        <button type="button" class="search-result @(Data.Profitability?.Item.DofusDbId==item.DofusDbId ? "selected" : null)" disabled="@_submitting" title="@($"{item.Name} · {RollLabel(item.DofusDbId)}")" @onclick="()=>FocusAsync(item.DofusDbId)"><span class="result-image"><MarketItemPicture IconId="item.DofusDbIconId" /></span><span class="result-name">@item.Name</span><small>Niv. @item.Level</small></button>
+                    var server = Data.EquipmentSearchServer;
+                    var key = $"summary:{item.DofusDbId}:market:{server}";
+                    <div class="search-result-row" @key="key">
+                        <button type="button" class="search-result @(Data.Profitability?.Item.DofusDbId==item.DofusDbId ? "selected" : null)" disabled="@_submitting"
+                                @onpointerenter="()=>ShowSummary(item, server, key)" @onpointerleave="()=>PopupLeft.InvokeAsync(key)"
+                                @onclick="()=>FocusAsync(item.DofusDbId)"><span class="result-image"><MarketItemPicture IconId="item.DofusDbIconId" /></span><span class="result-name">@item.Name</span><small>Niv. @item.Level</small></button>
                         <OverlayMarketIndicators ItemId="item.DofusDbId" Server="@Data.EquipmentSearchServer" Indicators="@(Search.Indicators.GetValueOrDefault(item.DofusDbId)??OverlayMarketFreshness.From(item,null))"
                             PopupHovered="PopupHovered" PopupLeft="PopupLeft" CopyRequested="CopyRequested" />
                     </div>
@@ -64,8 +68,12 @@
 </section>
 
 @code {
-    private string RollLabel(long id) => (Data.EquipmentSearchServer is { } server
-        ? Data.SimulationFor(server, id) : null)?.Label ?? Data.DefaultSimulation.Label;
+    private Task ShowSummary(Equipment item, string? server, string key) =>
+        server is null ? Task.CompletedTask : PopupHovered.InvokeAsync(new OverlayPopup(key, item.Name, [])
+        {
+            MarketItemId = item.DofusDbId, MarketGroup = "summary", MarketServer = server
+        });
+
     [Parameter] public bool OwnedOpen {get;set;}
     [Parameter] public EventCallback OwnedRequested {get;set;}
     [Parameter] public EventCallback SearchOpened {get;set;}

@@ -24,7 +24,8 @@ public enum OverlayLayoutKind
     PopupPetFood,
     Runes,
     Foods,
-    PopupCoefficient
+    PopupCoefficient,
+    PopupSummary
 }
 
 public sealed record OverlayWindowLayout(
@@ -138,6 +139,7 @@ public sealed class OverlayLayoutSettingsService
             OverlayLayoutKind.PopupPurchase => new(500, 150, 340, 92),
             OverlayLayoutKind.PopupPrices => new(500, 150, 340, 220),
             OverlayLayoutKind.PopupCoefficient => new(500, 150, 340, 92),
+            OverlayLayoutKind.PopupSummary => new(500, 150, 388, 180),
             OverlayLayoutKind.PopupDetails => new(500, 150, 360, 260),
             OverlayLayoutKind.PopupPetFood => new(500, 150, 340, 270),
             _ =>

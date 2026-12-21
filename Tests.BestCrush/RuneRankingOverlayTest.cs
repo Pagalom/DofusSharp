@@ -144,9 +144,17 @@ public sealed class RuneRankingOverlayTest
                     matches.Select(match => match.Groups[1].Value));
             }
 
-            Assert.Contains("Trier par K/u", await Html());
-            Assert.Contains($"{400:N2}</td>", await Html());
+            var initial = await Html();
+            var headers = System.Text.RegularExpressions.Regex.Matches(initial, "aria-label=\"Trier par ([^\"]+)\"");
+            Assert.Equal(new[] { "Nom", "K/d", "K/u", "Densité" }, headers.Select(h => h.Groups[1].Value));
+            var cells = System.Text.RegularExpressions.Regex.Matches(initial, @"<td[^>]*>(.*?)</td>",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            Assert.Contains($"{200:N2}</strong>", cells[1].Groups[1].Value);
+            Assert.Equal($"{400:N2}", cells[2].Groups[1].Value);
+            Assert.Equal("2", cells[3].Groups[1].Value);
             await Check(1, 2, 3);
+            await Sort("Density"); await Check(3, 1, 2);
+            await Sort("Density"); await Check(2, 1, 3);
             await Sort("UnitPrice"); await Check(3, 1, 2);
             await Sort("UnitPrice"); await Check(2, 1, 3);
             await Sort("Name"); await Check(2, 3, 1);

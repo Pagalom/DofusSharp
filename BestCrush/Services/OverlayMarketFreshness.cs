@@ -12,7 +12,13 @@ public sealed record OverlayMarketIndicator(string Key,string Title,string Icon,
     public DataFreshness? Freshness => !Applicable ? null : Lines.Count==0 ? DataFreshness.Stale
         : Lines.Max(line=>line.CurrentFreshness??DataFreshness.Stale);
 }
-public sealed record OverlayEquipmentIndicators(IReadOnlyList<OverlayMarketIndicator> Groups,bool Loaded=true);
+public sealed record OverlayEquipmentIndicators(IReadOnlyList<OverlayMarketIndicator> Groups,bool Loaded=true)
+{
+    internal EquipmentProfitabilityResult? Calculation { get; init; }
+    internal Components.Pure.CrushingResultSummary? Ranked { get; init; }
+    internal Models.ProfitabilityFilterMode Mode { get; init; }
+    internal bool UsesStock { get; init; }
+}
 
 /// <summary>Projects existing calculations only; never loads prices or recalculates profitability.</summary>
 public static class OverlayMarketFreshness
@@ -47,7 +53,7 @@ public static class OverlayMarketFreshness
             new("craft","Craft","bi-tools",craft,craft.Length>0),
             new("purchase","Achat","bi-cart",[item]),
             new("runes","Runes","bi-hexagon",runes,runes.Length>0),
-            new("coefficient","Coefficient","bi-percent",[coefficientLine])],calculation is not null);
+            new("coefficient","Coefficient","bi-percent",[coefficientLine])],calculation is not null) { Calculation = calculation };
     }
     public static OverlayEquipmentIndicators FromMarket(Equipment equipment,IReadOnlyList<Rune> catalogue,
         EquipmentProfitabilityContext market,MarketPriceService pricing,CraftCostService craft)

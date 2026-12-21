@@ -19,6 +19,23 @@ public sealed class OverlayPresentationTest
     private static void RegisterWindow(OverlayWindowsService host,OverlayWindowView window)=>
         ((Dictionary<string,OverlayWindowView>)typeof(OverlayWindowsService).GetField("_windows",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(host)!).Add(window.Id,window);
     [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, 40.5)]
+    [InlineData(true, null)]
+    [InlineData(true, 40.5)]
+    public async Task CoefficientLeavesWheelScrollingAloneOutsideEditMode(bool compact, double? preview)
+    {
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<global::BestCrush.Components.Pure.CoefficientEditor>(
+                ParameterView.FromDictionary(new Dictionary<string, object?>
+                    { ["Level"] = 56, ["Value"] = 25d, ["Compact"] = compact, ["Preview"] = preview }))).ToHtmlString());
+        Assert.Contains("coefficient-trigger", html);
+        Assert.DoesNotContain("coefficient-wheel", html);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task FmMenuShowsTheSelectedSuggestionAndItsNetGain(bool compact)

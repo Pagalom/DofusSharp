@@ -10,6 +10,13 @@ public readonly record struct CrushingResultSummary(double? RuneValue, double? G
 {
     public CrushingFocusChoice? Choice { get; init; }
     public CrushingResultOverview? Overview { get; init; }
+    public CrushingResultSummary WithPreview(int level, ForgemagingCrushContext reference, double? preview)
+    {
+        if (preview is not { } percent || RuneValue is not { } amount) return this;
+        var adjusted = amount * percent / CrushingCoefficient.ForCrush(level, reference.CoefficientPercent, reference.Source);
+        return this with { RuneValue = adjusted, Gain = adjusted - Cost };
+    }
+
     public double? RoiPercent => Cost is > 0 ? Gain / Cost * 100 : null;
 }
 

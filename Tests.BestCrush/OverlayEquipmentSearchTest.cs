@@ -169,8 +169,69 @@ public sealed class OverlayEquipmentSearchTest
         async Task<string> Html()=>await renderer.Dispatcher.InvokeAsync(async()=>WebUtility.HtmlDecode((await renderer.RenderComponentAsync<ProfitabilitySearch>()).ToHtmlString()));
         var filters=await Html();Assert.Contains("img/dofus/jobs/16.png",filters);Assert.Contains("title=\"Bijoutier\"",filters);Assert.Contains("title=\"Rune Fo\"",filters);
         Assert.DoesNotContain("ROI",filters);Assert.Contains("Niveau minimum",filters);Assert.Contains("Mes équipements",filters);
-        data.EquipmentSearch.FiltersOpen=false;var results=await Html();Assert.Contains("Anneau A",results);Assert.Contains("Jet moyen",results);
+        data.EquipmentSearch.FiltersOpen=false;var results=await Html();Assert.Contains("Anneau A",results);
+        Assert.DoesNotContain("Jet moyen",results);
+        Assert.DoesNotContain("Jet minimum",results);
+        Assert.DoesNotContain("title=\"Anneau A",results);
     }
+    [Fact]
+    public async Task ItemHoverUsesAverageRollThenTracksPreviewAndPresetWithoutChangingSelection()
+    {
+        using var bootstrap = new ServiceCollection().BuildServiceProvider();
+        var data = Data(bootstrap);
+        using var services = new ServiceCollection().AddLogging().AddSingleton(data).BuildServiceProvider();
+        var item = Item(17, "Test", 100, EquipmentType.Hat, (Characteristic.Strength, 10, 11));
+        item.Recipe.Add(new(item, new Resource(2) { Name = "Bois" }, 1));
+        var rune = new Rune(3) { Characteristic = Characteristic.Strength, Name = "Rune Fo" };
+        MarketPriceObservation Price(long id, MarketObjectType type, long price) => new()
+        {
+            DofusDbId = id, ObjectType = type, Price = price, Source = MarketPriceSource.InGameAutomatic,
+            ObservedAtUtc = DateTime.UtcNow, ServerName = "Kourial"
+        };
+        var calculation = new EquipmentProfitabilityResult(item, null, Price(17, MarketObjectType.Equipment, 100),
+            new([new(2, "Bois", 1, new MarketPurchaseResult(220, 1, 1, new Dictionary<int, int>()))]), [], [])
+        {
+            PotentialRunes = [rune],
+            PotentialRuneUnitValues = new Dictionary<Rune, MarketValueResult>
+                { [rune] = new(20, false, [Price(3, MarketObjectType.Rune, 20)]) }
+        };
+        var indicators = OverlayMarketFreshness.From(item, calculation);
+        data.EquipmentSearch.Load([item], [rune]);
+        data.EquipmentSearch.MergeIndicators(new Dictionary<long, OverlayEquipmentIndicators> { [17] = indicators });
+        var host = new OverlayWindowsService(data, null!);
+        var popup = host.ResolvePopup(new("summary:17:market:Kourial", item.Name, [])
+            { MarketItemId = 17, MarketServer = "Kourial", MarketGroup = "summary" });
+        Assert.Equal(OverlayLayoutKind.PopupSummary, popup.LayoutKind);
+        Assert.Same(indicators, popup.SummaryIndicators);
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var root = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<EquipmentSearchSummary>(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Server"] = "Kourial", ["Indicators"] = indicators })));
+        async Task<string> Html() => WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        var html = await Html();
+        Assert.Contains("220 K", html);
+        Assert.Contains("100 K", html);
+        Assert.Contains("Coût retenu", html);
+        Assert.Contains("[100 %]", html);
+        // Average 10.5, level 100, 20 K/u, after listing tax.
+        Assert.Contains("328 K", html);
+        Assert.Contains("228 K", html);
+        Assert.DoesNotContain("Jet ", html);
+        data.PreviewCoefficient("Kourial", 17, 200);
+        Assert.Contains("557 K", await Html());
+        data.PreviewCoefficient("Kourial", 17, null);
+        Assert.Contains("228 K", await Html());
+        var fromPage = indicators with { Mode = ProfitabilityFilterMode.Craft, Ranked = new(420, 200, 220) };
+        var ranked = await renderer.Dispatcher.InvokeAsync(async () => WebUtility.HtmlDecode(
+            (await renderer.RenderComponentAsync<EquipmentSearchSummary>(ParameterView.FromDictionary(
+                new Dictionary<string, object?> { ["Server"] = "Kourial", ["Indicators"] = fromPage }))).ToHtmlString()));
+        Assert.Contains("420 K", ranked);
+        Assert.Contains("200 K", ranked);
+        Assert.Contains($"{100d * 200 / 220:N1} %", ranked);
+        await data.SelectSimulationAsync("Kourial", 17, new(CrushYieldEstimationMode.Maximum));
+        Assert.Contains("243 K", await Html());
+        Assert.Null(data.Profitability);
+    }
+
     private static OverlayWorkspaceService Data(IServiceProvider services)
     {var servers=new CurrentServerState();servers.SelectServer("Kourial");return new(services.GetRequiredService<IServiceScopeFactory>(),servers,new(),null!,null!,new(),NullLogger<OverlayWorkspaceService>.Instance,
         rollSettings: services.GetService<IBestCrushSettingsProvider>());}

@@ -19,4 +19,7 @@ strong{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums;color
 .rune-image{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none}.rune-image ::deep img{width:18px;height:18px;object-fit:contain}
 .hidden-runes{margin-top:6px;padding-top:4px;border-top:1px solid var(--line)}.hidden-row{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}.hidden-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* Keep the name, K/d and visibility control at every width. */
+@container (width < 310px){th:nth-child(4),td:nth-child(4){display:none}}
+@container (width < 250px){th:nth-child(3),td:nth-child(3){display:none}}
 @container (max-width:230px){.rune-image{display:none}}

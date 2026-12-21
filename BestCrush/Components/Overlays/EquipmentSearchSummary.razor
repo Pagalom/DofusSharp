@@ -1,0 +1,117 @@
+@using BestCrush.Components.Pure
+@using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
+@using BestCrush.Services
+@inject OverlayWorkspaceService Data
+@implements IDisposable
+
+@if (Indicators.Calculation is { } calculation)
+{
+    var coefficient = calculation.Coefficient;
+    var preview = Data.PreviewFor(Server, calculation.Equipment.DofusDbId);
+    var values = _values.WithPreview(calculation.Equipment.Level,
+        new(coefficient?.CoefficientPercent, coefficient?.ObservedAtUtc) { Source = coefficient?.Source }, preview);
+    var selected = values.Gain.HasValue ? _route : null;
+    var color = CrushingGainColor.ForHeader(values.Gain, values.Cost);
+    <section class="equipment-summary" aria-label="Rentabilité du concassage">
+        @Price("Craft", _craft, selected == EquipmentAcquisitionKind.Craft, values.RuneValue)
+        @Price("Achat", _purchase, selected == EquipmentAcquisitionKind.Purchase, values.RuneValue)
+        <div class="coefficient">
+            <small>Coefficient</small>
+            <strong>
+                @if (preview is { } percent)
+                {
+                    <span class="simulation">@($"{percent:0.##########} %")</span>
+                }
+                else
+                {
+                    <CoefficientValue Level="calculation.Equipment.Level" Value="coefficient?.CoefficientPercent"
+                        ObservedAtUtc="coefficient?.ObservedAtUtc" Source="coefficient?.Source" />
+                }
+                <CrushMultiplier Level="calculation.Equipment.Level" Percent="@(preview ?? coefficient?.CoefficientPercent)"
+                    Source="@(preview.HasValue ? CoefficientSource.Manual : coefficient?.Source)" />
+            </strong>
+        </div>
+        <div><small>Valeur des runes</small><strong>@Money(values.RuneValue)</strong></div>
+        <div class="outcome"><small>Rentabilité</small><strong style="color:@color">@(values.RoiPercent is { } roi ? $"{roi:N1} %" : "—")</strong></div>
+        <div class="outcome"><small>@(Indicators.UsesStock ? "Gain après achats" : "Gain estimé")</small><strong style="color:@color">@Money(values.Gain)</strong></div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public OverlayEquipmentIndicators Indicators { get; set; } = null!;
+    [Parameter, EditorRequired] public string Server { get; set; } = "";
+    private OverlayEquipmentIndicators? _last;
+    private CrushingSimulation? _roll;
+    private double? _craft, _purchase;
+    private EquipmentAcquisitionKind? _route;
+    private CrushingResultSummary _values;
+
+    protected override void OnInitialized()
+    {
+        Data.CoefficientPreviewChanged += PreviewChanged;
+        Data.RollSelectionChanged += RollChanged;
+    }
+
+    private bool Matches(string server, long id) => id == 0 || (Indicators.Calculation?.Equipment.DofusDbId == id &&
+        string.Equals(Server, server, StringComparison.OrdinalIgnoreCase));
+    private void PreviewChanged(string server, long id)
+    {
+        if (Matches(server, id)) _ = InvokeAsync(StateHasChanged);
+    }
+    private void RollChanged(string server, long id, OwnedForgemagingEquipment? owned)
+    {
+        if (Matches(server, id)) _ = InvokeAsync(() => { Refresh(); StateHasChanged(); });
+    }
+    public void Dispose()
+    {
+        Data.CoefficientPreviewChanged -= PreviewChanged;
+        Data.RollSelectionChanged -= RollChanged;
+    }
+
+    protected override void OnParametersSet() => Refresh();
+
+    private void Refresh()
+    {
+        if (Indicators.Calculation is not { } result) return;
+        var item = result.Equipment;
+        var manual = Data.SimulationFor(Server, item.DofusDbId);
+        var roll = manual ?? Data.DefaultSimulation;
+        if (ReferenceEquals(_last, Indicators) && _roll == roll) return;
+        _last = Indicators;
+        _roll = roll;
+        _craft = item.Recipe.Count + item.EquipmentRecipe.Count > 0 ? result.CraftCost.TotalCost : null;
+        _purchase = result.EquipmentCost is { IsCleared: false, Price: > 0 } price ? price.Price : null;
+        _route = CrushingResultOverview.Route(Indicators.Mode, _craft, _purchase);
+        if (manual is null && Indicators.Ranked is { } ranked)
+        {
+            _values = ranked;
+            return;
+        }
+
+        // Standalone search has the current unit quotes, but no ranked page result.
+        // Price just the hovered equipment with the same roll calculation as its detail.
+        var cost = _route switch
+        {
+            EquipmentAcquisitionKind.Craft => _craft,
+            EquipmentAcquisitionKind.Purchase => _purchase,
+            _ => null
+        };
+        var runes = result.PotentialRunes.Select(r => new ForgemagingRune(r.DofusDbId, r.Name, r.Characteristic, 1, null)).ToArray();
+        var context = new ForgemagingCrushContext(result.Coefficient?.CoefficientPercent, result.Coefficient?.ObservedAtUtc)
+        {
+            Source = result.Coefficient?.Source,
+            ResalePrices = result.PotentialRuneUnitValues.Values.SelectMany(v => v.UsedObservations)
+                .DistinctBy(o => (o.DofusDbId, o.Quantity)).ToDictionary(o => (o.DofusDbId, o.Quantity))
+        };
+        var lines = roll.Lines(item);
+        var best = lines.Count == 0 ? null : ForgemagingCrushAssessment.EstimateRoll(item.Level, lines, runes, context).Best;
+        _values = new(best?.Value, best?.Value - cost, cost, best?.Focus);
+    }
+
+    private static string Money(double? amount) => amount is { } v ? $"{v:N0} K" : "—";
+    private static RenderFragment Price(string label, double? cost, bool chosen, double? runes) => @<div class="@(chosen ? "chosen" : null)">
+        <small>@if (chosen) { <i class="bi bi-check2" aria-label="Coût retenu"></i> }@label</small>
+        <strong style="color:@CrushingGainColor.ForHeader(runes - cost, cost)">@Money(cost)</strong>
+    </div>;
+}

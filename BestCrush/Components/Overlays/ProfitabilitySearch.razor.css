@@ -28,7 +28,6 @@ legend{float:none;width:auto;padding:0;margin:0 0 4px;font-size:10px;color:var(-
 .level-filter input{width:51px}
 .apply-search{margin-left:auto;border:1px solid var(--line);border-radius:4px;width:28px;height:25px;color:var(--gold)}
 .results-toggle{display:flex;align-items:center;gap:5px;width:100%;font-size:10px;color:var(--muted);padding:6px 0 3px;text-align:left}
-.results-toggle small{margin-left:auto;font-size:9px}
 .search-results{max-height:220px;overflow:auto;scrollbar-width:thin;margin-top:3px;border:1px solid var(--line);border-radius:5px;padding:3px 6px}
 .search-result{display:flex;align-items:center;gap:7px;width:100%;padding:5px 0;text-align:left;border-bottom:1px solid var(--line);font-size:11px}
 .search-result:last-child{border-bottom:0}

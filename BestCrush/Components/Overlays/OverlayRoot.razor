@@ -35,7 +35,14 @@
         <CascadingValue Name="OverlayWindowId" Value="@WindowId" IsFixed="true">
         @if(window.Popup is { } popup)
         {
-            @if(popup.Comparison is { } comparison)
+            @if (popup.MarketGroup == "summary" && popup.MarketServer is { } summaryServer)
+            {
+                @if (popup.SummaryIndicators is { Calculation: not null } summary)
+                {
+                    <EquipmentSearchSummary Indicators="summary" Server="@summaryServer" />
+                }
+            }
+            else if(popup.Comparison is { } comparison)
             {
                 var normal=comparison.Scenario(null);var best=comparison.BestFocus;
                 var coefficient = comparison.Crushing?.Coefficient;

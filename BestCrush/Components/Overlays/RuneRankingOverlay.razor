@@ -44,8 +44,9 @@
                             <span class="rune-image"><MarketItemPicture IconId="row.Rune.DofusDbIconId" /></span><span>@row.Rune.Name</span>
                         </button>
                     </td>
-                    <td>@(row.UnitPrice?.ToString("N2") ?? "—")</td>
                     <td><strong>@(row.Ratio?.ToString("N2") ?? "—")</strong></td>
+                    <td>@(row.UnitPrice?.ToString("N2") ?? "—")</td>
+                    <td>@(row.Weight?.ToString("0.##") ?? "—")</td>
                     <td><button type="button" class="visibility" title="Masquer cette rune" aria-label="@($"Masquer {row.Rune.Name}")" @onclick="()=>Hide(row.Rune.DofusDbId)"><i class="bi bi-eye-slash" aria-hidden="true"></i></button></td>
                 </tr>
             }
@@ -72,9 +73,9 @@
     [Parameter] public bool Loading {get;set;}
     [Parameter] public string? Error {get;set;}
     [Parameter] public EventCallback<IEnumerable<string>> CopyRequested {get;set;}
-    private enum SortColumn { Name, UnitPrice, Ratio }
+    private enum SortColumn { Name, Ratio, UnitPrice, Density }
     private static readonly (SortColumn Column, string Label)[] Columns =
-        [(SortColumn.Name, "Nom"), (SortColumn.UnitPrice, "K/u"), (SortColumn.Ratio, "K/d")];
+        [(SortColumn.Name, "Nom"), (SortColumn.Ratio, "K/d"), (SortColumn.UnitPrice, "K/u"), (SortColumn.Density, "Densité")];
     private string _query = "";
     private SortColumn _sort = SortColumn.Ratio;
     private bool _descending = true;
@@ -104,7 +105,12 @@
                                 : matches.OrderBy(row => row.Rune.Name, names))
                 .ThenBy(row => row.Rune.DofusDbId).ToArray();
 
-        double? Value(RuneRankingEntry row) => _sort == SortColumn.UnitPrice ? row.UnitPrice : row.Ratio;
+        double? Value(RuneRankingEntry row) => _sort switch
+        {
+            SortColumn.Density => row.Weight,
+            SortColumn.UnitPrice => row.UnitPrice,
+            _ => row.Ratio
+        };
         return matches.OrderBy(row => !Value(row).HasValue)
             .ThenBy(row => _descending ? -Value(row) : Value(row))
             .ThenBy(row => row.Rune.Name, names).ThenBy(row => row.Rune.DofusDbId).ToArray();

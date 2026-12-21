@@ -27,9 +27,9 @@
         <ApplicationId>com.dofussharp.bestcrush</ApplicationId>
 
         <!-- Versions -->
-        <Version>0.2.17</Version>
-        <ApplicationDisplayVersion>0.2.17</ApplicationDisplayVersion>
-        <ApplicationVersion>25</ApplicationVersion>
+        <Version>0.2.18</Version>
+        <ApplicationDisplayVersion>0.2.18</ApplicationDisplayVersion>
+        <ApplicationVersion>26</ApplicationVersion>
 
         <!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
         <WindowsPackageType>None</WindowsPackageType>

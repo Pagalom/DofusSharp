@@ -13,7 +13,7 @@
         @{
             var overview = Overview;
             var preview = Preview;
-            var values = _detailSummary ?? PreviewSummary(RankedSummary, overview.Coefficient, preview);
+            var values = _detailSummary ?? RankedSummary?.WithPreview(Equipment.Level, overview.Coefficient, preview);
             var route = CrushingResultOverview.Route(Mode, overview.CraftCost, overview.PurchaseCost);
             var outcomeColor = CrushingGainColor.ForHeader(values?.Gain, values?.Cost);
         }
@@ -129,15 +129,6 @@
         if (id == 0 || (id == Equipment.DofusDbId && string.Equals(ServerName, server, StringComparison.OrdinalIgnoreCase)))
             _ = InvokeAsync(StateHasChanged);
     }
-    // A collapsed catalogue row already has the net rune value for this roll.
-    // Avoid loading the inventory and the entire market while the user types.
-    private CrushingResultSummary? PreviewSummary(CrushingResultSummary? ranked, ForgemagingCrushContext reference, double? preview)
-    {
-        if (preview is not { } percent || ranked is not { RuneValue: { } amount } summary) return ranked;
-        var adjusted = amount * percent / CrushingCoefficient.ForCrush(Equipment.Level, reference.CoefficientPercent, reference.Source);
-        return summary with { RuneValue = adjusted, Gain = adjusted - summary.Cost };
-    }
-
     private CrushingItemDetail? _detail;
     private EventCallback EffectiveFocus => EventCallback.Factory.Create(this, () =>
         OverlayServices.GetService<OverlayWorkspaceService>() is not { } overlays ? Task.CompletedTask

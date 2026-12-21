@@ -75,7 +75,23 @@ public partial class Server
             .Where(i=>MatchesSearchText(i.Equipment)).ToArray();
         var ranked=ordered.Where(i=>!IsPartial(i)).Concat(ordered.Where(IsPartial)).Select(i=>i.Equipment);
         var results=ranked.Concat(OrderUnrankedItems(_unrankedItems)).ToArray();
-        var indicators=results.ToDictionary(item=>item.DofusDbId,item=>OverlayMarketFreshness.From(item,_baseCalculations.GetValueOrDefault(item.DofusDbId)));
+        var indicators = new Dictionary<long, OverlayEquipmentIndicators>(results.Length);
+        foreach (var row in ordered)
+        {
+            var id = row.Equipment.DofusDbId;
+            var calculation = _baseCalculations.GetValueOrDefault(id);
+            if (calculation is not null && row.StockPlan is not null)
+                calculation = calculation with { CraftCost = row.CraftCost };
+            indicators[id] = OverlayMarketFreshness.From(row.Equipment, calculation) with
+            {
+                Ranked = RankedCrushingSummary(row),
+                Mode = Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best,
+                UsesStock = UseStockCalculation
+            };
+        }
+        foreach (var item in results)
+            if (!indicators.ContainsKey(item.DofusDbId))
+                indicators[item.DofusDbId] = OverlayMarketFreshness.From(item, _baseCalculations.GetValueOrDefault(item.DofusDbId));
         _sharedSearchHost.CrushingSearch.PublishResults(ServerName,_commonSearchVersion,results,indicators);
     }
 }

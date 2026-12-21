@@ -5,37 +5,37 @@
 
 <span class="coefficient-editor @(Preview.HasValue ? "simulated" : null)"
       @onclick:stopPropagation @oncontextmenu="Reset" @oncontextmenu:preventDefault @oncontextmenu:stopPropagation>
-    <span class="coefficient-wheel" @onwheel="Wheel" @onwheel:stopPropagation>
-        @if (_editing)
-        {
+    @if (_editing)
+    {
+        <span class="coefficient-wheel" @onwheel="Wheel" @onwheel:stopPropagation>
             <input @ref="_field" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
                    aria-label="Simuler le coefficient en pourcentage" maxlength="12"
                    value="@_text" placeholder="@_placeholder" aria-invalid="@(_text.Length > 0 && !TryRead(_text, out _))"
                    @oninput="Edit" @onblur="Commit" @onkeydown="KeyDown" @onkeydown:stopPropagation />
             <span>%</span>
-        }
-        else
-        {
-            <button type="button" class="coefficient-trigger" aria-label="Simuler le coefficient"
-                    @onclick="Start" @onclick:stopPropagation @onclick:preventDefault>
-                @if (Preview is { } preview)
-                {
-                    <span title="Simulation · Clic droit pour rétablir">@($"{preview:0.##########} %")</span>
-                }
-                else if (Compact)
-                {
-                    <MarketFreshnessIcon IsDofocus="@(Source == CoefficientSource.DofocusInitial)" WideTooltip="true"
-                        IsUnknown="@CrushingCoefficient.IsUnknown(Value, Source)" LabelOverride="@CoefficientValue.Tooltip(Value, Source, ObservedAtUtc)">
-                        <text>@CoefficientValue.Label(Level, Value, Source, compact: true)</text>
-                    </MarketFreshnessIcon>
-                }
-                else
-                {
-                    <CoefficientValue Level="Level" Value="Value" Source="Source" ObservedAtUtc="ObservedAtUtc" FloatingTooltip="true" />
-                }
-            </button>
-        }
-    </span>
+        </span>
+    }
+    else
+    {
+        <button type="button" class="coefficient-trigger" aria-label="Simuler le coefficient"
+                @onclick="Start" @onclick:stopPropagation @onclick:preventDefault>
+            @if (Preview is { } preview)
+            {
+                <span title="Simulation · Clic droit pour rétablir">@($"{preview:0.##########} %")</span>
+            }
+            else if (Compact)
+            {
+                <MarketFreshnessIcon IsDofocus="@(Source == CoefficientSource.DofocusInitial)" WideTooltip="true"
+                    IsUnknown="@CrushingCoefficient.IsUnknown(Value, Source)" LabelOverride="@CoefficientValue.Tooltip(Value, Source, ObservedAtUtc)">
+                    <text>@CoefficientValue.Label(Level, Value, Source, compact: true)</text>
+                </MarketFreshnessIcon>
+            }
+            else
+            {
+                <CoefficientValue Level="Level" Value="Value" Source="Source" ObservedAtUtc="ObservedAtUtc" FloatingTooltip="true" />
+            }
+        </button>
+    }
     <CrushMultiplier Level="Level" Percent="@(Preview ?? Value)" Source="@(Preview.HasValue ? CoefficientSource.Manual : Source)" />
 </span>
 
@@ -86,11 +86,11 @@
     private Task Wheel(WheelEventArgs args)
     {
         double delta = args.DeltaY != 0 ? args.DeltaY : args.ShiftKey ? args.DeltaX : 0;
-        if (delta == 0 || args.CtrlKey) return Task.CompletedTask;
-        double current = _editing && TryRead(_text, out var typed) ? typed :
+        if (!_editing || delta == 0 || args.CtrlKey) return Task.CompletedTask;
+        double current = TryRead(_text, out var typed) ? typed :
             Preview ?? Math.Max(.01, Math.Round(CrushingCoefficient.ForCrush(Level, Value, Source), 2));
         double next = Adjust(current, delta, args.ShiftKey);
-        if (_editing) _text = next.ToString("0.##########");
+        _text = next.ToString("0.##########");
         return PreviewChanged.InvokeAsync(next);
     }
 
