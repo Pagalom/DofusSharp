@@ -118,7 +118,8 @@ public sealed class OverlayEquipmentSearchTest
         attribution.Reset(1);
         var servers = new CurrentServerState(attribution, true);
         var data = new OverlayWorkspaceService(provider.GetRequiredService<IServiceScopeFactory>(),
-            servers, clients, null!, null!, new(), NullLogger<OverlayWorkspaceService>.Instance);
+            servers, clients, null!, null!, new(), NullLogger<OverlayWorkspaceService>.Instance,
+            rollSettings: provider.GetService<IBestCrushSettingsProvider>());
         void ContextChanged() => typeof(OverlayWorkspaceService)
             .GetMethod("ClientChanged", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(data, null);
         Assert.False(await data.FocusSearchEquipmentAsync(1));
@@ -171,7 +172,8 @@ public sealed class OverlayEquipmentSearchTest
         data.EquipmentSearch.FiltersOpen=false;var results=await Html();Assert.Contains("Anneau A",results);Assert.Contains("Jet moyen",results);
     }
     private static OverlayWorkspaceService Data(IServiceProvider services)
-    {var servers=new CurrentServerState();servers.SelectServer("Kourial");return new(services.GetRequiredService<IServiceScopeFactory>(),servers,new(),null!,null!,new(),NullLogger<OverlayWorkspaceService>.Instance);}
+    {var servers=new CurrentServerState();servers.SelectServer("Kourial");return new(services.GetRequiredService<IServiceScopeFactory>(),servers,new(),null!,null!,new(),NullLogger<OverlayWorkspaceService>.Instance,
+        rollSettings: services.GetService<IBestCrushSettingsProvider>());}
     private sealed class Conservative:IBestCrushSettingsProvider
     {
         public bool EquipmentCaptureEnabled=>true;public bool RuneCaptureEnabled=>true;public bool ResourceCaptureEnabled=>true;public bool CoefficientCaptureEnabled=>true;

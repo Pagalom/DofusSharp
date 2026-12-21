@@ -1,6 +1,5 @@
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace BestCrush.Services;
 
@@ -50,19 +49,8 @@ public sealed partial class OverlayWorkspaceService
         lock (_simulations) return _simulations.GetValueOrDefault(RollKey(server, id));
     }
 
-    private IBestCrushSettingsProvider? _rollSettings;
-    internal CrushingSimulation DefaultSimulation
-    {
-        get
-        {
-            if (_rollSettings is null)
-            {
-                using var scope = scopes.CreateScope();
-                _rollSettings = scope.ServiceProvider.GetService<IBestCrushSettingsProvider>();
-            }
-            return new(_rollSettings?.CrushYieldEstimationMode ?? CrushYieldEstimationMode.Average);
-        }
-    }
+    internal CrushingSimulation DefaultSimulation =>
+        new(rollSettings?.CrushYieldEstimationMode ?? CrushYieldEstimationMode.Average);
 
     internal async Task SelectSimulationAsync(string server, long id, CrushingSimulation simulation)
     {

@@ -9,7 +9,7 @@ namespace BestCrush.Services;
 public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes, CurrentServerState servers,
     CurrentDofusClientsState clients, LiveStockService stock, LiveForgemagingService fm,
     MarketDataChangeNotifier prices, ILogger<OverlayWorkspaceService> logger,PetFoodPreferences? petFoods=null,
-    PetAnalysisService? petAnalysis=null) : IDisposable
+    PetAnalysisService? petAnalysis=null, IBestCrushSettingsProvider? rollSettings=null) : IDisposable
 {
     public PetFoodPreferences PetFoods {get;}=petFoods ?? new();
     public event Action? Changed;
