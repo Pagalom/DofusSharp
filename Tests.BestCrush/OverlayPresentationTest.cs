@@ -57,7 +57,7 @@ public sealed class OverlayPresentationTest
         var html=await renderer.Dispatcher.InvokeAsync(async()=>{
             var root=await renderer.RenderComponentAsync<OverlayRoot>(ParameterView.FromDictionary(new Dictionary<string,object?>{{"WindowId","popup"}}));
             return WebUtility.HtmlDecode(root.ToHtmlString());});
-        Assert.Contains("300 K",html);Assert.Contains("("+10d.ToString("N2")+" K/u)",html);Assert.Contains("30 achetés",html);
+        Assert.Contains("300 K",html);Assert.Contains("("+10d.ToString("N2")+" K/u)",html);Assert.Contains("× 24",html);
         Assert.Contains("Épingler",html);Assert.DoesNotContain("Copier la liste",html);
         Assert.Equal(8,System.Text.RegularExpressions.Regex.Matches(html,"class=\"resize-edge ").Count);
     }
@@ -117,7 +117,7 @@ public sealed class OverlayPresentationTest
             ParameterView.FromDictionary(new Dictionary<string,object?>{{"WindowId","runes"}}))).ToHtmlString()));
         Assert.Contains("Rune Fo",html);Assert.Contains(79d.ToString("N2")+" K / u",html);
         Assert.Contains("Coefficient non relevé",html);Assert.Contains("disabled",html);
-        Assert.Null(snapshot.GrossRuneValue(null));Assert.Null(snapshot.Gain(OverlayRoute.PurchaseCrush,null));
+        Assert.Null(snapshot.NetRuneValue(null));Assert.Null(snapshot.Gain(OverlayRoute.PurchaseCrush,null));
     }
     [Fact] public void RuneListMergesUnpricedAndCalculatedRunesByStableIdentity()
     {
@@ -155,7 +155,7 @@ public sealed class OverlayPresentationTest
         var coefficient=new CoefficientObservation{DofusDbId=item.DofusDbId,ServerName="Kourial",CoefficientPercent=23.41,
             ObservedAtUtc=DateTime.UtcNow,Source=CoefficientSource.InGameAutomatic};
         EquipmentProfitabilityScenario Scenario(Characteristic? focus,double amount)=>new(item,coefficient,null,new([]),null,null,null,null,focus,
-            new Dictionary<Rune,double>{{rune,.05}},new Dictionary<Rune,MarketValueResult>{{rune,new(amount,false)}}){AdjustedRuneValue=amount};
+            new Dictionary<Rune,double>{{rune,.05}},new Dictionary<Rune,MarketValueResult>{{rune,new(amount,false)}}){AdjustedRuneValue=amount * RuneSaleValuation.NetMultiplier};
         var normal=Scenario(null,537);var focused=Scenario(Characteristic.Hunting,838);
         var snapshot=new ProfitabilityOverlaySnapshot(item,"Kourial","Jet réel",new(item,coefficient,null,new([]),[normal,focused],[]),897,null,null,[],[],[]){FocusId=Guid.NewGuid()};
         typeof(OverlayWorkspaceService).GetProperty(nameof(OverlayWorkspaceService.Profitability))!.SetValue(data,snapshot);
@@ -167,9 +167,11 @@ public sealed class OverlayPresentationTest
         async Task<string> Render(string id)=>await renderer.Dispatcher.InvokeAsync(async()=>WebUtility.HtmlDecode((await renderer.RenderComponentAsync<OverlayRoot>(
             ParameterView.FromDictionary(new Dictionary<string,object?>{{"WindowId",id}}))).ToHtmlString()));
         var popup=await Render("runes");
-        Assert.Matches("Total sans focus</td><td><button class=\"value-button[^\"]*selected",popup);
+        Assert.Matches("Total sans focus</td>\\s*<td[^>]*>\\s*<button[^>]*class=\"value-button[^\"]*selected",popup);
+        Assert.Contains("526 K",popup);
         var crush=await Render("profit");
-        Assert.Contains("Niv. 1 ·",crush);Assert.Contains("Jet réel",crush);Assert.DoesNotContain("class=\"roll-selector\"",crush);
+        Assert.Contains("526 K",crush);
+        Assert.Contains("Niv. 1 ·",crush);Assert.Contains("Jet réel",crush);Assert.Contains("class=\"roll-selector\"",crush);
         Assert.DoesNotContain("Choisir un exemplaire en inventaire",crush);
         Assert.DoesNotContain("crushed-marker",crush);
         typeof(OverlayWorkspaceService).GetProperty(nameof(OverlayWorkspaceService.Profitability))!.SetValue(data,snapshot with {WasCrushed=true});

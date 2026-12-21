@@ -237,7 +237,9 @@ public sealed class ItemEconomicGraphServiceTest
             item.Characteristics.Add(new(item, Characteristic.Strength, 10, 20));
             db.Equipments.Add(item);
             db.Runes.Add(new(10) { Name = "Rune Fo", Characteristic = Characteristic.Strength });
+            db.Runes.Add(new(11) { Name = "Rune Cha", Characteristic = Characteristic.Chance });
             db.MarketPriceObservations.AddRange(
+                Price(11, 1, 100, type: MarketObjectType.Rune, at: now.AddHours(-2)),
                 Price(1, 1, 100, type: MarketObjectType.Equipment, at: now.AddHours(-2)),
                 Price(2, 1, 10, at: now.AddDays(-70)),
                 Price(10, 1, 10, type: MarketObjectType.Rune, at: now.AddHours(-2)));
@@ -255,7 +257,8 @@ public sealed class ItemEconomicGraphServiceTest
         var service = new ItemEconomicGraphService(provider.GetRequiredService<IServiceScopeFactory>());
         var request = new ItemEconomicGraphRequest(Server, MarketObjectType.Equipment, 1, "Objet", true)
         {
-            Roll = [new() { Characteristic = Characteristic.Strength, Minimum = 10, Maximum = 20, Current = 19 }]
+            Roll = [new() { Characteristic = Characteristic.Strength, Minimum = 10, Maximum = 20, Current = 19 },
+                    new() { Characteristic = Characteristic.Chance, Minimum = 10, Maximum = 20, Current = 19 }]
         };
         var snapshot = await service.LoadAsync(request);
         Assert.Equal(100, snapshot.PurchaseCost);
@@ -270,6 +273,12 @@ public sealed class ItemEconomicGraphServiceTest
             var estimate = ForgemagingCrushAssessment.EstimateRoll(100, request.Roll, market.Runes,
                 new(100, null) { Source = CoefficientSource.InGameAutomatic, ResalePrices = market.ResalePrices });
             Assert.Equal(estimate.Best!.Value, snapshot.NetRuneValueAt100);
+            var focus = await service.LoadAsync(request with { Choice = new CrushingFocusChoice(Characteristic.Strength) });
+            var standard = await service.LoadAsync(request with { Choice = new CrushingFocusChoice(null) });
+            Assert.Equal(estimate.Lines.Single(row => row.Stat == Characteristic.Strength).FocusValue, focus.NetRuneValueAt100);
+            Assert.Equal(estimate.StandardTotal, standard.NetRuneValueAt100);
+            Assert.NotEqual(snapshot.NetRuneValueAt100, standard.NetRuneValueAt100);
+            Assert.NotEqual(standard.NetRuneValueAt100, focus.NetRuneValueAt100);
             Assert.All(snapshot.History, point => Assert.Null(point.Coefficient));
             Assert.Empty(scope.ServiceProvider.GetRequiredService<global::BestCrush.Domain.BestCrushDbContext>().CoefficientObservations);
         }

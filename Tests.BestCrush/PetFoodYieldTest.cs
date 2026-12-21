@@ -15,7 +15,7 @@ public sealed class PetFoodYieldTest
     [InlineData(null)]
     public async Task ShowsFixedYieldAndServerRatioWithoutInputsSaveActionsOrManualGameChoices(double? price)
     {
-        using var provider = new ServiceCollection().AddLogging().BuildServiceProvider();
+        using var provider = new ServiceCollection().AddLogging().AddSingleton(new global::BestCrush.Services.BestCrushSettingsService(Moq.Mock.Of<Microsoft.Maui.Storage.IPreferences>())).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider,provider.GetRequiredService<ILoggerFactory>());
         var root=await renderer.Dispatcher.InvokeAsync(()=>renderer.RenderComponentAsync<PetFoodYield>(ParameterView.FromDictionary(new Dictionary<string,object?>
         {

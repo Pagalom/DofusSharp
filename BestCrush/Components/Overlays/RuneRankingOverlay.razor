@@ -1,35 +1,64 @@
+@using System.Globalization
 @using BestCrush.Services
 @using BestCrush.Components.Pure
 @inject RuneRankingPreferences Preferences
 
-@{var hidden=Preferences.Hidden(Server);var visible=Rows.Where(row=>row.Ratio.HasValue && !hidden.Contains(row.Rune.DofusDbId)).ToArray();}
+@{
+    var hidden = Preferences.Hidden(Server);
+    var query = _query.Trim();
+    var matches = FilterAndSort(Rows, query);
+    var visible = matches.Where(row => (row.Ratio.HasValue || query.Length > 0) && !hidden.Contains(row.Rune.DofusDbId)).ToArray();
+    var masked = _showHidden ? matches.Where(row => hidden.Contains(row.Rune.DofusDbId)).ToArray() : [];
+}
 
-<section class="rune-ranking" aria-label="Classement des runes par K/densité">
+<section class="rune-ranking" aria-label="Classement des runes">
     <header>
+        <input type="search" aria-label="Rechercher une rune par nom" placeholder="Rechercher une rune…" autocomplete="off"
+               @bind="_query" @bind:event="oninput" />
         <div class="ranking-tools">
             <button type="button" disabled="@(hidden.Count==0)" class="@(_showHidden?"selected":null)" title="@(_showHidden?"Masquer les runes écartées":"Afficher les runes masquées")" aria-label="Afficher les runes masquées" aria-pressed="@_showHidden.ToString().ToLowerInvariant()" @onclick="()=>_showHidden=!_showHidden"><i class="bi @(_showHidden?"bi-eye-fill":"bi-eye")" aria-hidden="true"></i></button>
-            <button type="button" disabled="@(hidden.Count==0)" title="Réinitialiser le classement" aria-label="Réinitialiser le classement" @onclick="Reset"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
+            <button type="button" disabled="@(hidden.Count == 0 && _query.Length == 0 && IsDefaultSort)" title="Réinitialiser le classement" aria-label="Réinitialiser le classement" @onclick="Reset"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
         </div>
     </header>
     @if(Error is not null){<p class="warning" role="status">@Error</p>}
-    @if(visible.Length==0)
-    {<p class="empty" role="status">@(Loading?"Chargement…":Server is null?"Sélectionnez le serveur joué.":"Aucune rune chiffrée visible.")</p>}
-    <ol>
-        @foreach(var row in visible)
-        {
-            <li @key="row.Rune.DofusDbId">
-                <button type="button" class="rune-name" title="@row.Tooltip" @onclick="()=>CopyRequested.InvokeAsync(new[]{row.Rune.Name}.AsEnumerable())">
-                    <span class="rune-image"><MarketItemPicture IconId="row.Rune.DofusDbIconId" /></span><span>@row.Rune.Name</span>
-                </button>
-                <strong>@row.Ratio?.ToString("N2")</strong>
-                <button type="button" class="visibility" title="Masquer cette rune" aria-label="@($"Masquer {row.Rune.Name}")" @onclick="()=>Hide(row.Rune.DofusDbId)"><i class="bi bi-eye-slash" aria-hidden="true"></i></button>
-            </li>
-        }
-    </ol>
-    @if(_showHidden && hidden.Count>0)
+    <table>
+        <thead>
+            <tr>
+                @foreach (var (column, label) in Columns)
+                {
+                    <th scope="col" aria-sort="@(_sort == column ? _descending ? "descending" : "ascending" : null)">
+                        <button type="button" aria-label="@($"Trier par {label}")" @onclick="() => SortBy(column)">
+                            @label<span aria-hidden="true">@(_sort == column ? _descending ? "↓" : "↑" : "↕")</span>
+                        </button>
+                    </th>
+                }
+                <th aria-label="Visibilité"></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in visible)
+            {
+                <tr @key="row.Rune.DofusDbId">
+                    <td>
+                        <button type="button" class="rune-name" title="@row.Tooltip" @onclick="()=>CopyRequested.InvokeAsync(new[]{row.Rune.Name}.AsEnumerable())">
+                            <span class="rune-image"><MarketItemPicture IconId="row.Rune.DofusDbIconId" /></span><span>@row.Rune.Name</span>
+                        </button>
+                    </td>
+                    <td>@(row.UnitPrice?.ToString("N2") ?? "—")</td>
+                    <td><strong>@(row.Ratio?.ToString("N2") ?? "—")</strong></td>
+                    <td><button type="button" class="visibility" title="Masquer cette rune" aria-label="@($"Masquer {row.Rune.Name}")" @onclick="()=>Hide(row.Rune.DofusDbId)"><i class="bi bi-eye-slash" aria-hidden="true"></i></button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (visible.Length == 0 && masked.Length == 0 && Error is null)
     {
-        <div class="hidden-runes"><small>Runes masquées · @hidden.Count</small>
-            @foreach(var row in Rows.Where(row=>hidden.Contains(row.Rune.DofusDbId)))
+        <p class="empty" role="status">@(Loading ? "Chargement…" : Server is null ? "Sélectionnez le serveur joué." : query.Length > 0 ? "Aucune rune trouvée." : "Aucune rune chiffrée visible.")</p>
+    }
+    @if(masked.Length > 0)
+    {
+        <div class="hidden-runes"><small>Runes masquées · @masked.Length</small>
+            @foreach(var row in masked)
             {
                 <div class="hidden-row" @key="row.Rune.DofusDbId"><span title="@row.Rune.Name">@row.Rune.Name</span><button type="button" title="Réafficher cette rune" aria-label="@($"Réafficher {row.Rune.Name}")" @onclick="()=>Restore(row.Rune.DofusDbId)"><i class="bi bi-eye" aria-hidden="true"></i></button></div>
             }
@@ -43,10 +72,55 @@
     [Parameter] public bool Loading {get;set;}
     [Parameter] public string? Error {get;set;}
     [Parameter] public EventCallback<IEnumerable<string>> CopyRequested {get;set;}
+    private enum SortColumn { Name, UnitPrice, Ratio }
+    private static readonly (SortColumn Column, string Label)[] Columns =
+        [(SortColumn.Name, "Nom"), (SortColumn.UnitPrice, "K/u"), (SortColumn.Ratio, "K/d")];
+    private string _query = "";
+    private SortColumn _sort = SortColumn.Ratio;
+    private bool _descending = true;
+    private bool IsDefaultSort => _sort == SortColumn.Ratio && _descending;
+
+    private void SortBy(SortColumn column)
+    {
+        _descending = column == _sort ? !_descending : column != SortColumn.Name;
+        _sort = column;
+    }
+
+    private IReadOnlyList<RuneRankingEntry> FilterAndSort(IReadOnlyList<RuneRankingEntry> rows, string query)
+    {
+        // RankRunes already supplies K/d descending, with name and ID as tie-breakers.
+        if (IsDefaultSort && query.Length == 0) return rows;
+        var names = StringComparer.CurrentCultureIgnoreCase;
+        IEnumerable<RuneRankingEntry> matches = rows;
+        if (query.Length > 0)
+        {
+            var compare = CultureInfo.CurrentCulture.CompareInfo;
+            matches = rows.Where(row => compare.IndexOf(row.Rune.Name, query,
+                CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+        }
+        if (IsDefaultSort) return matches.ToArray();
+        if (_sort == SortColumn.Name)
+            return (_descending ? matches.OrderByDescending(row => row.Rune.Name, names)
+                                : matches.OrderBy(row => row.Rune.Name, names))
+                .ThenBy(row => row.Rune.DofusDbId).ToArray();
+
+        double? Value(RuneRankingEntry row) => _sort == SortColumn.UnitPrice ? row.UnitPrice : row.Ratio;
+        return matches.OrderBy(row => !Value(row).HasValue)
+            .ThenBy(row => _descending ? -Value(row) : Value(row))
+            .ThenBy(row => row.Rune.Name, names).ThenBy(row => row.Rune.DofusDbId).ToArray();
+    }
+
     private bool _showHidden;
     private string? _server;
     protected override void OnParametersSet(){if(_server!=Server){_server=Server;_showHidden=false;}}
     private void Hide(long id){if(Server is {} server)Preferences.Hide(server,id);}
     private void Restore(long id){if(Server is {} server){Preferences.Restore(server,id);if(Preferences.Hidden(server).Count==0)_showHidden=false;}}
-    private void Reset(){if(Server is {} server)Preferences.Reset(server);_showHidden=false;}
+    private void Reset()
+    {
+        if (Server is { } server) Preferences.Reset(server);
+        _showHidden = false;
+        _query = "";
+        _sort = SortColumn.Ratio;
+        _descending = true;
+    }
 }

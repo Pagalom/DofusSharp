@@ -3,7 +3,8 @@
 public enum CrushYieldEstimationMode
 {
     Conservative = 0,
-    Average = 1
+    Average = 1,
+    Maximum = 2
 }
 
 public interface IBestCrushSettingsProvider

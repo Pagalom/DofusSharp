@@ -79,7 +79,7 @@ public sealed class OverlayWindowsService(OverlayWorkspaceService workspace,
         _visibilityTimer?.Stop();_visibilityTimer=Application.Current?.Dispatcher.CreateTimer();
         if(_visibilityTimer is not null){_visibilityTimer.Interval=TimeSpan.FromMilliseconds(250);_visibilityTimer.Tick+=(_,_)=>RefreshContextVisibility();_visibilityTimer.Start();}
     }
-    private void OpenRequestedModule(string _) => Dispatch(() => OpenMain?.Invoke());
+    private void OpenRequestedModule(string _, ProfitabilityOverlaySnapshot? item) => Dispatch(() => OpenMain?.Invoke());
     public void Show(WorkspaceOverlayKind kind) => Dispatch(()=>ShowCore(kind));
     private void ShowAutomatic(WorkspaceOverlayKind kind)=>Dispatch(()=>ShowCore(kind,automatic:true));
     internal void ShowCore(WorkspaceOverlayKind kind,bool automatic=false)

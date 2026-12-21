@@ -140,3 +140,9 @@
     .fm-sink { order:-1; }
     .fm-crush-values { grid-template-columns:1fr; }
 }
+
+.fm-columns.paused { grid-template-columns:minmax(0,38rem); margin-top:.75rem; }
+.fm-columns.paused .fm-history { border:none; padding:0; grid-row:1; }
+.fm-tab { background:none; color:inherit; padding:.2rem 0; border:0; border-bottom:2px solid transparent; font-size:.86rem; }
+.fm-tab[aria-pressed=true] { border-color:currentColor; font-weight:700; color:var(--bc-gold,#f1c368); }
+.fm-history-heading { flex-wrap:wrap; }

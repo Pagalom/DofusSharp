@@ -573,6 +573,10 @@
   "ingress_profile": {
     "clientBuild": "3.8.4.9",
     "messages": {
+      "cspq": {
+        "canonical": "crush_request",
+        "fields": { "1": 1, "2": 2, "3": 3 }
+      },
       "csmd": {
         "canonical": "kag",
         "projection": {
@@ -1449,6 +1453,26 @@
           "13": {
             "path": [
               1
+            ]
+          }
+        }
+      },
+      "csqt": {
+        "canonical": "smithmagic_direct",
+        "projection": {
+          "1": {
+            "path": [
+              1
+            ]
+          },
+          "2": {
+            "path": [
+              2
+            ]
+          },
+          "3": {
+            "path": [
+              5
             ]
           }
         }
@@ -2575,7 +2599,7 @@
             "projection": {
               "3": {
                 "path": [
-                  4
+                  1
                 ]
               },
               "4": {
@@ -2626,7 +2650,7 @@
                 "projection": {
                   "3": {
                     "path": [
-                      4
+                      1
                     ]
                   },
                   "4": {

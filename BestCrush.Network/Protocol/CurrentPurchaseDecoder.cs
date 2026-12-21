@@ -54,9 +54,25 @@ public static class CurrentPurchaseDecoder
     /// </summary>
     public static MarketObservation? DecodeStackableMarket(byte[] body)
     {
-        if (body.Length is 0 or > 128) return null;
+        var row = DecodeMarketRow(body, allowEffects: false);
+        return row is null ? null : new(row.ItemId, [row]);
+    }
+
+    // One equipment jet, never a market-wide minimum. Its optional effects
+    // are repeated field 5 after ingress normalization.
+    public static MarketOffer? DecodeEquipmentOffer(byte[] body)
+    {
+        var row = DecodeMarketRow(body, allowEffects: true);
+        return row?.Ladder is [> 0, 0, 0, 0]
+            ? new(row.OfferId, row.ItemId, [row.Ladder[0]]) : null;
+    }
+
+    private static MarketOffer? DecodeMarketRow(byte[] body, bool allowEffects)
+    {
+        if (body.Length == 0 || body.Length > (allowEffects ? 16384 : 128)) return null;
         var fields = ProtoWire.ReadFields(body);
-        if (fields is not { Count: 4 } ||
+        if (fields is null || fields.Any(field => field.Number is < 1 or > 4 &&
+                !(allowEffects && field.Number == 5 && field.WireType == ProtoWireType.LengthDelimited)) ||
             Scalar(fields, 2) is not (> 0 and <= int.MaxValue and var item) ||
             Scalar(fields, 3) is not (> 0 and <= int.MaxValue) ||
             Scalar(fields, 4) is not (> 0 and var offer)) return null;
@@ -65,7 +81,7 @@ public static class CurrentPurchaseDecoder
         var ladder = ProtoWire.ReadPackedVarints(packed);
         if (ladder is not { Count: 4 } || ladder.Any(price => price > long.MaxValue) ||
             !ladder.Any(price => price > 0)) return null;
-        return new(item, [new(offer, item, ladder)]);
+        return new(offer, item, ladder);
     }
 
     public static PurchaseReceiptObservation? DecodeReceipt(byte[] body)

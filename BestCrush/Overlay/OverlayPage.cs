@@ -24,7 +24,6 @@ public sealed class OverlayPage : ContentPage
 
     private readonly VerticalStackLayout _profitabilityDetails;
     private readonly Label _runeValueLine;
-    private readonly Label _discountedRuneValueLine;
     private readonly Label _targetRoiLine;
     private readonly Label _coefficientLine;
     private readonly Label _purchaseLine;
@@ -174,12 +173,6 @@ public sealed class OverlayPage : ContentPage
             FontSize = 14
         };
 
-        _discountedRuneValueLine = new Label
-        {
-            TextColor = Colors.LightGreen,
-            FontSize = 14
-        };
-
         _targetRoiLine = new Label
         {
             TextColor = Colors.White,
@@ -250,7 +243,6 @@ public sealed class OverlayPage : ContentPage
             {
                 _coefficientLine,
                 _runeValueLine,
-                _discountedRuneValueLine,
                 _targetRoiLine,
 
                 new BoxView
@@ -565,7 +557,7 @@ public sealed class OverlayPage : ContentPage
                 _currentScenario is null
                     ? null
                     : FormatClipboardNumber(
-                        _currentScenario.EstimatedRuneValue
+                        _currentScenario.AdjustedRuneValue
                     )
         );
 
@@ -990,15 +982,6 @@ public sealed class OverlayPage : ContentPage
                 null
             );
 
-            _discountedRuneValueLine.Text =
-                "Valeur ajustée : indisponible";
-
-            _discountedRuneValueLine.FormattedText =
-                null;
-
-            _discountedRuneValueLine.TextColor =
-                Colors.Red;
-
             _targetRoiLine.Text = "";
             _targetRoiLine.FormattedText = null;
 
@@ -1062,15 +1045,11 @@ public sealed class OverlayPage : ContentPage
 
         SetFreshnessLine(
             _runeValueLine,
-            $"Valeur runes brute ({focusLabel}) : " +
-            $"{scenario.EstimatedRuneValue:N0} K",
+            $"Valeur runes nette ({focusLabel}) : " +
+            $"{scenario.AdjustedRuneValue:N0} K",
             GetRuneFreshness(
                 result
             )
-        );
-
-        SetAdjustedRuneValueLine(
-            scenario
         );
 
         if (dynamicLimitsVisible)
@@ -1189,30 +1168,6 @@ public sealed class OverlayPage : ContentPage
         {
             _partialLine.Text = "";
         }
-    }
-
-    private void SetAdjustedRuneValueLine(
-        EquipmentProfitabilityScenario scenario)
-    {
-        FormattedString formatted =
-            new();
-
-        formatted.Spans.Add(new Span { Text = "Après taxe de mise en vente (2 %) : ", TextColor = Colors.LightGreen });
-
-        formatted.Spans.Add(
-            CreateCopyableSpan(
-                $"{scenario.AdjustedRuneValue:N0} K",
-                FormatClipboardNumber(
-                    scenario.AdjustedRuneValue
-                ),
-                Colors.LightGreen,
-                FontAttributes.Bold
-            )
-        );
-
-        _discountedRuneValueLine.Text = null;
-        _discountedRuneValueLine.FormattedText =
-            formatted;
     }
 
     private void SetDynamicProfitabilityVisibility(
@@ -2101,7 +2056,7 @@ public sealed class OverlayPage : ContentPage
                     right,
                     () =>
                         FormatClipboardNumber(
-                            scenario.EstimatedRuneValue
+                            scenario.AdjustedRuneValue
                         )
                 );
             }
@@ -2117,7 +2072,7 @@ public sealed class OverlayPage : ContentPage
             if (hasRuneValue)
             {
                 right.Text =
-                    $"{scenario.EstimatedRuneValue:N0} K";
+                    $"{scenario.AdjustedRuneValue:N0} K";
 
                 right.TextColor =
                     SameScenario(
@@ -2329,7 +2284,7 @@ public sealed class OverlayPage : ContentPage
         else
         {
             totalValue.Text =
-                $"{noFocus.EstimatedRuneValue:N0} K";
+                $"{noFocus.AdjustedRuneValue:N0} K";
 
             totalValue.TextColor =
                 SameScenario(
@@ -2346,7 +2301,7 @@ public sealed class OverlayPage : ContentPage
                 totalValue,
                 () =>
                     FormatClipboardNumber(
-                        noFocus.EstimatedRuneValue
+                        noFocus.AdjustedRuneValue
                     )
             );
         }

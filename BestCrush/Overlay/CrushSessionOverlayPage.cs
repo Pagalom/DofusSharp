@@ -11,11 +11,9 @@ public sealed class CrushSessionOverlayPage
     private readonly Label _status;
     private readonly Label _scannedCells;
     private readonly VerticalStackLayout _runes;
-    private readonly Label _total;
     private readonly Label _discountedTotal;
     private readonly Label _copyFeedback;
 
-    private double? _lastTotalValue;
     private double? _lastDiscountedTotalValue;
     private double _lastDiscountPercent;
     private int _copyFeedbackVersion;
@@ -181,25 +179,6 @@ public sealed class CrushSessionOverlayPage
                 Spacing = 5
             };
 
-        _total =
-            new Label
-            {
-                Text =
-                    "Valeur brute : —",
-
-                TextColor =
-                    Colors.White,
-
-                FontSize = 15,
-
-                FontAttributes =
-                    FontAttributes.Bold,
-
-                TextDecorations =
-                    TextDecorations.Underline
-            };
-
-
         _discountedTotal =
             new Label
             {
@@ -225,16 +204,6 @@ public sealed class CrushSessionOverlayPage
                 TextColor = Colors.LightGreen,
                 FontSize = 12
             };
-
-        MakeCopyable(
-            _total,
-            () =>
-                _lastTotalValue is double total
-                    ? FormatClipboardNumber(
-                        total
-                    )
-                    : null
-        );
 
         MakeCopyable(
             _discountedTotal,
@@ -359,12 +328,6 @@ public sealed class CrushSessionOverlayPage
             },
             0,
             5
-        );
-
-        content.Add(
-            _total,
-            0,
-            6
         );
 
         content.Add(
@@ -719,11 +682,12 @@ public sealed class CrushSessionOverlayPage
                 quantityLabel
             );
 
+            var netValue = rune.Value * (1 - snapshot.DiscountPercent / 100);
             Label valueLabel =
                 new()
                 {
                     Text =
-                        rune.Value is double runeValue
+                        netValue is double runeValue
                             ? $"{runeValue:N0} K"
                             : "prix manquant",
 
@@ -741,7 +705,7 @@ public sealed class CrushSessionOverlayPage
                         TextAlignment.End
                 };
 
-            if (rune.Value is double copyRuneValue)
+            if (netValue is double copyRuneValue)
             {
                 MakeCopyable(
                     valueLabel,
@@ -886,11 +850,8 @@ public sealed class CrushSessionOverlayPage
             );
         }
 
-        _lastTotalValue =
-            snapshot.TotalValue;
-
         _lastDiscountedTotalValue =
-            snapshot.DiscountedTotalValue;
+            snapshot.DiscountedTotalValue ?? snapshot.TotalValue * (1 - snapshot.DiscountPercent / 100);
 
         _lastDiscountPercent =
             snapshot.DiscountPercent;
@@ -1218,17 +1179,6 @@ public sealed class CrushSessionOverlayPage
 
     private void RefreshTotalLabel()
     {
-        _total.Text =
-            _lastTotalValue
-                is double total
-                ? $"Valeur brute : {total:N0} K"
-                : "Valeur brute : —";
-
-        _total.TextColor =
-            _lastTotalValue is null
-                ? Colors.White
-                : Colors.LightBlue;
-
         _discountedTotal.Text =
             _lastDiscountedTotalValue
                 is double adjustedTotal

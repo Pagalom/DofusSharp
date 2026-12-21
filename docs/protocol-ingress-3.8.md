@@ -1,6 +1,6 @@
 # Entrée réseau Dofus 3.8
 
-Le profil actif de `BestCrush.Network/protocol-map.json` cible **3.8.4.9**, build du 15 décembre 2026 à 07:46:07 UTC. Les 35 messages pris en charge ont changé d’identifiant physique depuis la 3.8.4.8. La comparaison des structures des messages et de leurs champs imbriqués a permis de conserver les projections existantes. Seul `cree` (banque) accepte un corps absent.
+Le profil actif de `BestCrush.Network/protocol-map.json` cible **3.8.4.9**, build du 15 décembre 2026 à 07:46:07 UTC. Le profil couvre 37 messages, dont les 35 qui ont changé d’identifiant physique depuis la 3.8.4.8. La vérification sur trois connexions des 15 et 16 décembre a corrigé deux projections. L’identifiant du personnage se lit en `ctgj.1.1` dans la liste et en `ctfu.1.2.1` dans la sélection. Refaire le [contrôle de connexion](../BestCrush.Network/VALIDATION.md) à chaque changement de profil. Seul `cree` (banque) accepte un corps absent.
 
 ## Deux étapes distinctes
 

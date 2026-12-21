@@ -12,13 +12,14 @@ public partial class ForgemagingWorkspace : IDisposable
     [Parameter] public string? ServerName { get; set; }
     private IReadOnlyList<ForgemagingRune> _runes = [];
     private ForgemagingCoachingPlan _coaching = new([], [], null);
-    private ForgemagingCrushContext? _crushContext;
     private CrushingPreparationPlan? _crushPlan;
     private ForgemagingSession? _session;
     private LiveForgemagingService? _live;
-    private OverlayWorkspaceService? _overlays;
     private LiveForgemagingView? _view;
     private bool _prepareCrushing, _showOwned, _latestFirst = true, _disposed;
+    private bool _ticket;
+    private string _visit = "";
+    private string? _lastVisit;
     private string? _saveError, _validation;
     private ForgemagingOutcome _shownOdds = ForgemagingOutcome.Critical;
     private bool Busy => _view?.IsLoading == true;
@@ -28,7 +29,6 @@ public partial class ForgemagingWorkspace : IDisposable
     {
         using var scope = DataScopes.CreateScope();
         _live = scope.ServiceProvider.GetService<LiveForgemagingService>();
-        _overlays = scope.ServiceProvider.GetService<OverlayWorkspaceService>();
         if (_live is not null) _live.Changed += LiveChanged;
     }
 
@@ -48,14 +48,17 @@ public partial class ForgemagingWorkspace : IDisposable
     {
         _view = _live?.View(ServerName);
         _session = _view?.CanTrack == true ? _view.Session : null;
+        if (_view?.Visit != _lastVisit)
+        {
+            _lastVisit = _view?.Visit;
+            _visit = _lastVisit ?? "";
+        }
         _runes = _view?.Runes ?? [];
-        _crushContext = _view?.Crushing;
         Recalculate();
     }
 
     private void Recalculate()
     {
-        _overlays?.SetFmIntent(_prepareCrushing);
         _crushPlan = null;
         _coaching = new([], [], null);
         _validation = null;
@@ -64,7 +67,7 @@ public partial class ForgemagingWorkspace : IDisposable
         if (_prepareCrushing)
         {
             _validation = ForgemagingPlanner.ValidateObservedRoll(session);
-            _crushPlan = CrushingPreparationPlanner.Plan(session, _runes, _crushContext);
+            _crushPlan = _view?.Preparation;
         }
         else
         {
@@ -73,7 +76,9 @@ public partial class ForgemagingWorkspace : IDisposable
         }
     }
 
-    private string FocusName(ForgemagingCrushValue value) => value.Focus is { } stat ? $"Focus {StatName(stat)}" : "Sans focus";
+    private void SelectCrushFocus(CrushingFocusChoice? choice) =>
+        _live?.ChooseCrushingFocus(_session?.GameRecordingId, choice);
+
     private async Task EditedAsync()
     {
         Recalculate();
@@ -110,11 +115,8 @@ public partial class ForgemagingWorkspace : IDisposable
         }
     }
 
-    private string CrushingLink(ForgemagingSession session)
-    {
-        var url = $"/servers/{Uri.EscapeDataString(ServerName!)}?item={session.ItemId}&owned=true";
-        return _view?.StockKey is { } key ? $"{url}&instance={Uri.EscapeDataString(key)}" : url;
-    }
+    private string CrushingLink(ForgemagingSession session) =>
+        KnownRoutes.OwnedCrushing(ServerName!, session.ItemId, _view?.StockKey);
 
     private static string Money(double? value) => value is { } amount ? $"{amount:N2} K" : "Prix manquant";
     internal static string OutcomeName(ForgemagingOutcome outcome) => outcome switch

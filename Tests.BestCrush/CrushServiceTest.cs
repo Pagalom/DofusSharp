@@ -116,15 +116,14 @@ public sealed class CrushServiceTest : IDisposable
     }
 
     [Fact]
-    public async Task FocusCanUseACharacteristicAbsentFromItemWhenItsRuneExists()
+    public async Task FocusCannotUseACharacteristicAbsentFromItemEvenWhenItsRuneExists()
     {
         await Store(new Rune(1) { Name = "Rune Fo", Characteristic = Characteristic.Strength });
 
         var result = _service.GetFocusedCrushResult(
             new Dictionary<Characteristic, double> { [Characteristic.Wisdom] = 4 }, Characteristic.Strength, 100, 1);
 
-        result.Should().HaveCount(1);
-        result.Single().Value.Should().Be(9.5);
+        result.Should().BeEmpty();
     }
 
     [Fact]
@@ -139,15 +138,14 @@ public sealed class CrushServiceTest : IDisposable
     }
 
     [Fact]
-    public async Task FocusKeepsZeroYieldEntryWhenNoLineIsPositive()
+    public async Task FocusIsUnavailableWhenNoLineIsPositive()
     {
         await Store(new Rune(1) { Name = "Rune Fo", Characteristic = Characteristic.Strength });
         var lines = new Dictionary<Characteristic, double> { [Characteristic.Strength] = 0, [Characteristic.Chance] = -2 };
 
         var focused = _service.GetFocusedCrushResult(lines, Characteristic.Strength, 100, 1);
 
-        focused.Should().HaveCount(1);
-        focused.Single().Value.Should().Be(0);
+        focused.Should().BeEmpty();
         _service.GetCrushResult(lines, 100, 1).Should().BeEmpty();
     }
 

@@ -1,6 +1,7 @@
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
 using BestCrush.Services;
+using BestCrush.Models;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,15 +16,15 @@ public partial class CrushingItemDetail : IDisposable
     [Parameter] public OwnedForgemagingEquipment? Owned { get; set; }
     [Parameter] public MarketPriceObservation? Purchase { get; set; }
     [Parameter] public CraftCostResult? Craft { get; set; }
+    [Parameter] public ProfitabilityFilterMode Mode { get; set; }
     [Parameter] public bool ShowOverview { get; set; } = true;
     [Parameter] public EventCallback<CrushingResultSummary> SummaryChanged { get; set; }
 
     private sealed record DetailData(CrushingItemMarket Market, OwnedForgemagingEquipment[] Owned, CraftCostResult? Craft);
     private enum HistoryKind { Coefficient, Price }
-    private enum JetPreset { Minimum, Middle, Maximum }
-    private static readonly (JetPreset Jet, string Icon, string Label)[] Presets =
-        [(JetPreset.Minimum, "bi-circle", "Jet minimum"), (JetPreset.Middle, "bi-circle-half", "Jet moyen"),
-            (JetPreset.Maximum, "bi-circle-fill", "Jet maximum")];
+    private OverlayWorkspaceService? _workspace;
+    private CrushYieldEstimationMode? _preset;
+    private bool _simulate;
 
     private readonly BackgroundDataLoad<DetailData> _load = new();
     private BackgroundDataLoad<(DateTime At, double Value)[]> _coefficientChart = new();
@@ -39,20 +40,27 @@ public partial class CrushingItemDetail : IDisposable
     private bool _disposed, _refreshing;
     private int _pendingRefresh;
     private CrushingRollEstimate? _estimate;
+    private CrushingFocusChoice? _choice;
     private bool _showCoefficient, _showPrice;
     private CrushingResultSummary? _lastSummary;
     private double? _purchase => (_data is { } data ? data.Market.Purchase : Purchase)?.Price;
-    private double? _craft => Equipment.Recipe.Count + Equipment.EquipmentRecipe.Count > 0 ? Craft?.TotalCost : null;
-    private bool UseCraft => _craft.HasValue && (!_purchase.HasValue || _craft < _purchase);
-    private string CostLabel => (Owned ?? _ownedSelection)?.Acquisition?.Kind switch
+    private double? _craft => Owned is not null ? _data?.Craft?.TotalCost
+        : Equipment.Recipe.Count + Equipment.EquipmentRecipe.Count > 0 ? Craft?.TotalCost : null;
+    private EquipmentAcquisitionKind? Route => (Owned ?? _ownedSelection) is { } owned
+        ? owned.Acquisition?.Kind : CrushingResultOverview.Route(Mode, _craft, _purchase);
+    private string CostLabel => Route switch
     {
         EquipmentAcquisitionKind.Craft => "Prix de craft",
         EquipmentAcquisitionKind.Purchase => "Prix d’achat",
-        _ when IsOwned => "Prix d’obtention",
-        _ => UseCraft ? "Prix de craft" : "Prix d’achat"
+        _ => "Prix d’obtention"
     };
     private double? AcquisitionCost => (Owned ?? _ownedSelection) is { } owned
-        ? owned.AcquisitionCost : UseCraft ? _craft : _purchase;
+        ? owned.AcquisitionCost : Route switch
+        {
+            EquipmentAcquisitionKind.Craft => _craft,
+            EquipmentAcquisitionKind.Purchase => _purchase,
+            _ => null
+        };
     private double? ObtainmentCost => (Owned ?? _ownedSelection) is { } owned
         ? AcquisitionCost + (owned.UnpricedRunes == 0 && !owned.FmCostUnknown && !owned.UnobservedChanges ? owned.KnownRuneCost : null)
         : AcquisitionCost;
@@ -61,6 +69,8 @@ public partial class CrushingItemDetail : IDisposable
         using var scope = Scopes.CreateScope();
         _stock = scope.ServiceProvider.GetService<LiveStockService>();
         _settings = scope.ServiceProvider.GetService<IBestCrushSettingsProvider>();
+        _workspace = scope.ServiceProvider.GetService<OverlayWorkspaceService>();
+        if (_workspace is not null) _workspace.RollSelectionChanged += OnRollSelectionChanged;
         if (_stock is not null) _stock.Changed += StockChanged;
         PriceChanges.Changed += PricesChanged;
     }
@@ -70,6 +80,7 @@ public partial class CrushingItemDetail : IDisposable
         var key = (ServerName, Equipment.DofusDbId, Owned?.Key);
         if (_key == key) { await RecalculateAsync(); return; }
         _key = key;
+        _choice = null;
         _data = null;
         _lastSummary = null;
         _ownedSelection = null;
@@ -78,15 +89,37 @@ public partial class CrushingItemDetail : IDisposable
         _priceChart.Dispose();
         _coefficientChart = new();
         _priceChart = new();
-        bool startAtMinimum = _settings?.CrushYieldEstimationMode == CrushYieldEstimationMode.Conservative;
-        _simulation = Equipment.Characteristics.GroupBy(stat => stat.Characteristic).Select(group =>
-        {
-            var stat = group.First();
-            return new ForgemagingLine { Characteristic = stat.Characteristic, Minimum = Math.Min(stat.From, stat.To),
-                Maximum = Math.Max(stat.From, stat.To), Current = startAtMinimum ? Math.Min(stat.From, stat.To) : (int)Math.Round((stat.From + (double)stat.To) / 2) };
-        }).OrderBy(line => line.Characteristic).ToList();
+        LoadSimulation();
         await RecalculateAsync();
         await LoadAsync();
+    }
+
+    private void LoadSimulation()
+    {
+        var selected = _workspace?.SimulationFor(ServerName, Equipment.DofusDbId);
+        _simulate = selected is not null;
+        selected ??= new(_settings?.CrushYieldEstimationMode ?? CrushYieldEstimationMode.Average);
+        _preset = selected.Preset;
+        _simulation = selected.Lines(Equipment);
+    }
+
+    private void OnRollSelectionChanged(string server, long id, OwnedForgemagingEquipment? owned)
+    {
+        if (_disposed || Owned is not null || (id != 0 && (id != Equipment.DofusDbId ||
+            !string.Equals(server, ServerName, StringComparison.OrdinalIgnoreCase)))) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            LoadSimulation();
+            if (id != 0)
+            {
+                if (_ownedSelection?.Key != owned?.Key) _choice = null;
+                _ownedSelection = owned;
+                _simulate = owned is null;
+            }
+            await RecalculateAsync();
+            StateHasChanged();
+        });
     }
 
     private async Task LoadAsync()
@@ -114,7 +147,17 @@ public partial class CrushingItemDetail : IDisposable
         });
         if (!loaded || _disposed || _key != key || _load.Value is not { } result) return;
         _data = result;
-        _ownedSelection = result.Owned.FirstOrDefault(row => row.Key == _ownedSelection?.Key) ?? result.Owned.FirstOrDefault();
+        var selectedKey = _ownedSelection?.Key;
+        if (_workspace?.Profitability is { } current && current.Item.DofusDbId == key.Item && current.Server == key.Server)
+        {
+            selectedKey = current.InstanceKey;
+            if (current.InstanceKey is not null) _simulate = false;
+            else if (!current.ActualRollUnavailable) _simulate = true;
+        }
+        var selection = _simulate ? null : selectedKey is null ? result.Owned.FirstOrDefault()
+            : result.Owned.FirstOrDefault(row => row.Key == selectedKey);
+        if (selection?.Key != _ownedSelection?.Key) _choice = null;
+        _ownedSelection = selection;
         await RecalculateAsync();
     }
 
@@ -122,14 +165,37 @@ public partial class CrushingItemDetail : IDisposable
     {
         _estimate = _data is { } data && _roll is { } roll
             ? ForgemagingCrushAssessment.EstimateRoll(Equipment.Level, roll, data.Market.Runes.Runes, data.Market.Context) : null;
-        var best = _estimate?.Best;
+        if (_choice?.Stat is { } stat && _roll is { } current && !CrushingFocusRules.IsAvailable(current, stat))
+            _choice = null;
+        await UpdateSummaryAsync();
+    }
+
+    internal Task FocusInOverlayAsync(OverlayWorkspaceService overlays)
+    {
+        if ((Owned ?? _ownedSelection) is { } owned)
+            return overlays.FocusOwnedAsync(owned, ServerName, choice: _choice);
+        return overlays.FocusAsync(Equipment, ServerName, choice: _choice);
+    }
+
+    private Task SelectFocus(Characteristic? stat)
+    {
+        var choice = new CrushingFocusChoice(stat);
+        if (_choice != choice && (_estimate is null || choice.ValueIn(_estimate) is null)) return Task.CompletedTask;
+        _choice = _choice == choice ? null : choice;
+        return UpdateSummaryAsync();
+    }
+
+    private async Task UpdateSummaryAsync()
+    {
+        var focus = _choice is { } selected ? selected.Stat : _estimate?.Best?.Focus;
+        double? value = _choice is { } choice && _estimate is { } estimate ? choice.ValueIn(estimate) : _estimate?.Best?.Value;
         double? cost = ObtainmentCost;
-        var focusRow = best?.Focus is { } focus ? _estimate!.Lines.FirstOrDefault(row => row.Stat == focus) : null;
-        var summary = new CrushingResultSummary(best?.Value, best?.Value - cost, cost, best?.Focus, focusRow?.Rune?.IconId)
+        var icon = focus is { } stat ? _estimate?.Lines.FirstOrDefault(row => row.Stat == stat)?.Rune?.IconId : null;
+        var summary = new CrushingResultSummary(value, value - cost, cost, focus, icon)
         {
+            Choice = _choice,
             Overview = _data is { } current
-                ? new(_craft, _purchase, current.Market.SuggestedSale, current.Market.Context,
-                    IsOwned ? AcquisitionCost : null, IsOwned ? CostLabel : null)
+                ? new(_craft, _purchase, current.Market.Context, IsOwned, IsOwned ? AcquisitionCost : null, Route)
                 : null
         };
         if (_lastSummary == summary) return;
@@ -137,26 +203,41 @@ public partial class CrushingItemDetail : IDisposable
         await SummaryChanged.InvokeAsync(summary);
     }
 
-    private Task SelectInstance(ChangeEventArgs args)
+    private async Task SelectInstance(ChangeEventArgs args)
     {
-        _ownedSelection = _data?.Owned.FirstOrDefault(row => row.Key == args.Value?.ToString()) ?? _ownedSelection;
-        return RecalculateAsync();
+        if (string.IsNullOrEmpty(args.Value?.ToString()))
+        {
+            _ownedSelection = null;
+            await ShareSimulationAsync();
+            if (_workspace?.Profitability is { } current && current.Item.DofusDbId == Equipment.DofusDbId &&
+                current.Server == ServerName && (current.InstanceKey is not null || current.ActualRollUnavailable))
+                await _workspace.FocusAsync(Equipment, ServerName, show: false, choice: _choice);
+            return;
+        }
+        var next = _data?.Owned.FirstOrDefault(row => row.Key == args.Value?.ToString());
+        if (next is null || next.Key == _ownedSelection?.Key) return;
+        _choice = null;
+        _simulate = false;
+        _ownedSelection = next;
+        await RecalculateAsync();
+        if (_workspace?.Profitability is { } shown && shown.Item.DofusDbId == Equipment.DofusDbId && shown.Server == ServerName)
+            await _workspace.FocusOwnedAsync(next, ServerName, show: false);
     }
 
-    private Task SetPreset(JetPreset preset)
+    private Task SetPreset(CrushYieldEstimationMode preset)
     {
         if (IsOwned) return Task.CompletedTask;
-        foreach (var line in _simulation)
-        {
-            if (!line.IsNative) continue;
-            line.Current = preset switch
-            {
-                JetPreset.Minimum => line.Minimum,
-                JetPreset.Maximum => line.Maximum,
-                _ => (int)Math.Round((line.Minimum!.Value + (double)line.Maximum!.Value) / 2)
-            };
-        }
-        return RecalculateAsync();
+        _simulation = CrushingRoll.Create(Equipment, preset);
+        _preset = preset;
+        return ShareSimulationAsync();
+    }
+
+    private Task ShareSimulationAsync()
+    {
+        _simulate = true;
+        if (_workspace is null) return RecalculateAsync();
+        var selection = new CrushingSimulation(_preset, _preset.HasValue ? null : _simulation.Select(l => l.Copy()).ToArray());
+        return _workspace.SelectSimulationAsync(ServerName, Equipment.DofusDbId, selection);
     }
 
     private Task EditJet(ForgemagingLine line, ChangeEventArgs args) => int.TryParse(args.Value?.ToString(), out int value)
@@ -168,8 +249,10 @@ public partial class CrushingItemDetail : IDisposable
         var stat = line.Characteristic;
         double remaining = Math.Max(0, 101 - ForgemagingPlanner.ExcessWeight(_simulation.Where(other => other != line)));
         int maximum = Math.Min(ForgemagingPlanner.LineCap(line), (line.Maximum ?? 0) + (int)Math.Floor(remaining / stat.GetWeight() + 1e-9));
+        line.UseAverage = false;
         line.Current = Math.Clamp(value, Math.Min(line.Minimum ?? 0, 0), maximum);
-        return RecalculateAsync();
+        _preset = null;
+        return ShareSimulationAsync();
     }
 
     private Task AddExo(Characteristic stat)
@@ -242,6 +325,7 @@ public partial class CrushingItemDetail : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        if (_workspace is not null) _workspace.RollSelectionChanged -= OnRollSelectionChanged;
         _load.Dispose();
         _coefficientChart.Dispose();
         _priceChart.Dispose();

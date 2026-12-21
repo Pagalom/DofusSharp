@@ -12,6 +12,35 @@ public sealed partial class DofusNetworkRoutingTest
             Unsigned(1, offer), Bytes(2, Packed(prices)), Unsigned(3, 15), Unsigned(5, item))));
 
     [Fact]
+    public async Task RawEquipmentDeltasPersistTheMinimumAcrossJetsOnlyForTheCurrentListing()
+    {
+        await using var harness = await RoutingHarness.CreateAsync();
+        var window = new DofusClientWindowKey(101, 1201);
+        int tick = 0;
+        async Task Receive(string key, byte[] raw, long connection = 21) =>
+            await harness.Service.ReplayMessageAsync("S→C", key, raw, ObservedAt.AddSeconds(tick++),
+                connectionId: connection, candidateWindow: window, rawProtocolInput: true);
+        byte[] Delta(ulong id, ulong price) => Message(Bytes(1, Packed(price, 0, 0, 0)),
+            Bytes(2, Unsigned(2, 118)), Unsigned(3, 42), Unsigned(4, id), Unsigned(5, 15));
+        async Task<long> Minimum() =>
+            Assert.Single(await harness.ReadCurrentPricesAsync(MarketObjectType.Equipment, 42)).Price;
+
+        await Receive("csrv", Message(Market38(42, 501, 100, 0, 0, 0), Bytes(2, Message(
+            Unsigned(1, 502), Bytes(2, Packed(200, 0, 0, 0)), Unsigned(3, 15), Unsigned(5, 42)))));
+        Assert.Equal(100, await Minimum());
+        await Receive("csno", Delta(501, 300), 22);
+        await Receive("csno", Delta(999, 1));
+        Assert.Equal(100, await Minimum());
+        await Receive("csno", Delta(501, 220));
+        Assert.Equal(200, await Minimum());
+        await Receive("csno", Delta(502, 250));
+        Assert.Equal(220, await Minimum());
+        await Receive("csrv", Message(Unsigned(1, 15), Unsigned(3, 43)));
+        await Receive("csno", Delta(501, 1));
+        Assert.Equal(220, await Minimum());
+    }
+
+    [Fact]
     public async Task RawDofus38PricesPassTheIngressOnceBeforeDatabasePersistence()
     {
         await using var harness = await RoutingHarness.CreateAsync();
@@ -36,20 +65,35 @@ public sealed partial class DofusNetworkRoutingTest
         Assert.Single(history.Where(x => x.Quantity == 1));
     }
 
-    [Fact]
-    public async Task RawRosterIsNormalizedBeforeAutomaticServerAttributionAndEconomicWrites()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RawRosterIsNormalizedBeforeAutomaticServerAttributionAndEconomicWrites(bool matchingId)
     {
         await using var harness = await RoutingHarness.CreateAsync(automaticRouting: true);
         var window = new DofusClientWindowKey(101, 1201);
         const long connection = 21;
-        var rawRow = Message(Unsigned(4, 777), Bytes(2, Message(Unsigned(1, 100),
-            Bytes(2, Encoding.UTF8.GetBytes("Synthetic-One")), Bytes(5, Unsigned(6, 6)))));
+        // Separate synthetic rows mirror the observed login structure. A matching name
+        // and level alone must never suffice to bind the selected character.
+        static byte[] Row(ulong id, string name, ulong level) =>
+            Message(Unsigned(1, id), Bytes(2, Message(Unsigned(1, level),
+                Bytes(2, Encoding.UTF8.GetBytes(name)), Bytes(5, Unsigned(6, 6)))));
+        var roster = Message(Bytes(1, Row(776, "Synthetic-One", 11)), Bytes(1, Row(777, "Synthetic-Two", 199)));
+        var selected = Bytes(1, Bytes(2, Row(matchingId ? 777UL : 778UL, "Synthetic-Two", 199)));
         harness.AutomaticAttributions.ObserveSelection(window, harness.Service.CaptureEpochForReplay,
             1021, 295, ObservedAt.AddSeconds(-5));
-        await harness.Service.ReplayMessageAsync("S→C", "ctgj", Bytes(1, rawRow), ObservedAt,
+        await harness.Service.ReplayMessageAsync("S→C", "ctgj", roster, ObservedAt,
             connectionId: connection, candidateWindow: window, rawProtocolInput: true);
-        await harness.Service.ReplayMessageAsync("S→C", "ctfu", Bytes(1, Bytes(2, rawRow)), ObservedAt.AddSeconds(1),
+        await harness.Service.ReplayMessageAsync("S→C", "ctfu", selected, ObservedAt.AddSeconds(1),
             connectionId: connection, candidateWindow: window, rawProtocolInput: true);
+        var diagnostics = harness.AutomaticAttributions.ReadDiagnostics();
+        Assert.Equal(1, diagnostics.GameWithSelection);
+        Assert.Equal(matchingId ? 1 : 0, diagnostics.Confirmed);
+        if (!matchingId)
+        {
+            Assert.Null(harness.ServerState.GetWindowCaptureLease(window));
+            return;
+        }
         Assert.Equal("Draconiros", harness.AutomaticAttributions.ForWindow(window)?.ServerName);
         await harness.Service.ReplayMessageAsync("S→C", "csrv", Market38(200, 501, 17, 143, 1253, 10883),
             ObservedAt.AddSeconds(2), connectionId: connection, candidateWindow: window, rawProtocolInput: true);

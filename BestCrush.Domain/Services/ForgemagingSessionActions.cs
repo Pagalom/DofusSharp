@@ -6,7 +6,7 @@ public static class ForgemagingSessionActions
 {
     public static bool CanRemoveGoalLine(ForgemagingSession session, Characteristic stat) =>
         session.Lines.FirstOrDefault(line => line.Characteristic == stat) is { IsNative: false, Current: 0 } &&
-        !session.Attempts.Any(attempt => attempt.Rune.Characteristic == stat ||
+        !session.Attempts.Any(attempt => !attempt.Rune.IsSpecial && attempt.Rune.Characteristic == stat ||
             attempt.Before.Concat(attempt.After).Any(line => line.Characteristic == stat && line.Current != 0));
 
     public static bool RemoveGoalLine(ForgemagingSession session, Characteristic stat)
@@ -76,10 +76,10 @@ public static class ForgemagingSessionActions
             line.Current = values.GetValueOrDefault(stat); return line;
         }).ToList();
         var before = Snapshot(beforeValues); var after = Snapshot(afterValues);
-        var odds = ForgemagingPlanner.Evaluate(session.Level, before, rune);
+        var odds = rune.IsSpecial ? null : ForgemagingPlanner.Evaluate(session.Level, before, rune);
         session.Attempts.Add(new() { AtUtc = atUtc, Rune = rune, Outcome = outcome, FromGame = true,
             ObservationId = observationId, RuneCount = runeCount, GameResultCode = resultCode,
-            PredictedOdds = odds.Blocked is null ? odds : null, Before = before, After = after,
+            PredictedOdds = odds?.Blocked is null ? odds : null, Before = before, After = after,
             SinkBefore = session.Sink, SinkAfter = observedSink });
         session.Lines = after; session.Sink = observedSink;
         return true;

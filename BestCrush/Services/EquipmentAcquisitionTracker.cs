@@ -9,8 +9,9 @@ internal sealed class EquipmentAcquisitionTracker
 {
     private static readonly TimeSpan PurchaseWindow = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan OfferWindow = TimeSpan.FromMinutes(5);
-    private readonly Dictionary<ulong, (ulong ItemId, ulong Price)> _offers = [];
-    private (DateTime At, NetworkCaptureLease Lease)? _offerContext;
+    private readonly Dictionary<ulong, MarketOffer> _offers = [];
+    private (DateTime At, NetworkCaptureLease Lease, DofusClientWindowKey Window)? _offerContext;
+    private DateTime _lastOfferAt;
     private Purchase? _pending;
     private readonly Queue<DateTime> _unansweredRequests = new();
     private NetworkCaptureLease? _requestLease;
@@ -53,12 +54,47 @@ internal sealed class EquipmentAcquisitionTracker
 
     internal void RememberOffers(MarketObservation market, DofusWireMessage message, NetworkCaptureLease lease)
     {
-        if (message.Direction != "S→C" || message.CandidateWindow is null) return;
-        _offers.Clear();
-        _offerContext = (message.ObservedAtUtc, lease);
+        if (message.Direction != "S→C" || message.CandidateWindow is not { } window) return;
+        ForgetOffers();
+        // Never reconstruct a minimum from a truncated or contradictory list.
+        if (market.Offers.Count is 0 or > 4096) return;
         foreach (var offer in market.Offers)
-            if (offer.Ladder is [> 0] && _offers.Count < 4096)
-                _offers[offer.OfferId] = (market.ItemId, offer.Ladder[0]);
+        {
+            if (offer.ItemId != market.ItemId || offer.OfferId == 0 || offer.Ladder is not [> 0 and <= long.MaxValue] ||
+                (_offers.TryGetValue(offer.OfferId, out var previous) && previous.Ladder[0] != offer.Ladder[0]))
+            {
+                ForgetOffers();
+                return;
+            }
+            _offers[offer.OfferId] = offer;
+        }
+        _lastOfferAt = message.ObservedAtUtc;
+        _offerContext = (_lastOfferAt, lease, window);
+    }
+
+    internal void ForgetOffers()
+    {
+        _offers.Clear();
+        _offerContext = null;
+    }
+
+    private bool HasCurrentOffers(DofusWireMessage message, NetworkCaptureLease lease) =>
+        _offerContext is { } context && context.Lease == lease && context.Window == message.CandidateWindow &&
+        message.ObservedAtUtc >= _lastOfferAt && message.ObservedAtUtc - context.At <= OfferWindow;
+
+    internal MarketObservation? RefreshOffer(DofusWireMessage message, byte[] body, NetworkCaptureLease lease)
+    {
+        if (message.Direction != "S→C" || !HasCurrentOffers(message, lease) ||
+            CurrentPurchaseDecoder.DecodeEquipmentOffer(body) is not { } row ||
+            !_offers.TryGetValue(row.OfferId, out var previous) || previous.ItemId != row.ItemId)
+            return null;
+
+        // A jet can still be on sale at a new price. Keep equal-priced jets
+        // separate, and never change the price already captured in _pending.
+        _lastOfferAt = message.ObservedAtUtc;
+        if (previous.Ladder[0] == row.Ladder[0]) return null;
+        _offers[row.OfferId] = row;
+        return new(row.ItemId, _offers.Values.ToArray());
     }
 
     internal ObservedEquipmentAcquisition? Observe(ProtocolMap map, DofusWireMessage message, byte[] body, NetworkCaptureLease lease)
@@ -78,8 +114,8 @@ internal sealed class EquipmentAcquisitionTracker
             if (decoded is { Quantity: 1, Price: > 0 and <= long.MaxValue } request)
             {
                 _pending = new(request, at, lease);
-                if (_offerContext is { } context && context.Lease == lease && at >= context.At && at - context.At <= OfferWindow &&
-                    _offers.TryGetValue(request.OfferId, out var known) && known.Price == request.Price)
+                if (HasCurrentOffers(message, lease) &&
+                    _offers.TryGetValue(request.OfferId, out var known) && known.Ladder[0] == request.Price)
                 {
                     _pending.ItemId = known.ItemId;
                     _pending.AnonymousConfirmationEligible = !overlapping;

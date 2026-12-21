@@ -1,10 +1,22 @@
+.rune-ranking{container-type:inline-size}
 .rune-ranking header,.ranking-tools{display:flex;align-items:center;justify-content:space-between;gap:5px}
-.rune-ranking header{margin-bottom:2px;justify-content:flex-end;position:static;padding:0}.ranking-tools button,.visibility,.hidden-row button{width:20px;height:20px;padding:0;flex:none;border-radius:5px;color:var(--muted)}
+.rune-ranking header{margin-bottom:3px}
+.rune-ranking input{flex:1;min-width:0;height:22px;padding:2px 6px;font-size:11px;background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:4px}
+.rune-ranking input::placeholder{color:var(--muted)}
+.ranking-tools button,.visibility,.hidden-row button{width:20px;height:20px;padding:0;flex:none;border-radius:5px;color:var(--muted)}
 button:hover:not(:disabled),.ranking-tools .selected{color:var(--gold);background:#e4c27a15}
-ol{list-style:none;margin:0;padding:0}li{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;align-items:center;gap:5px;padding:2px 0;border-bottom:1px solid var(--line)}li:last-child{border-bottom:0}
-.rune-name{display:flex;align-items:center;gap:5px;min-width:0;text-align:left;padding:0;font-size:11px}.rune-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:2px 0 2px 5px;width:1%}
+th:first-child,td:first-child{text-align:left;padding-left:0;width:auto;max-width:0}
+th{padding-block:0;border-bottom:1px solid var(--line)}
+th button{font-size:10px;color:var(--muted);padding:2px 0;text-align:inherit;width:100%;min-width:42px}
+th button span{margin-left:3px}
+th[aria-sort] button{color:var(--gold)}
+tbody tr+tr{border-top:1px solid var(--line)}
+td:last-child{line-height:1}
+.rune-name{display:flex;width:100%;align-items:center;gap:5px;min-width:0;text-align:left;padding:0;font-size:11px}.rune-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 strong{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--green)}
 .rune-image{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none}.rune-image ::deep img{width:18px;height:18px;object-fit:contain}
 .hidden-runes{margin-top:6px;padding-top:4px;border-top:1px solid var(--line)}.hidden-row{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}.hidden-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-.rune-ranking header small{font-size:10px}
+@container (max-width:230px){.rune-image{display:none}}

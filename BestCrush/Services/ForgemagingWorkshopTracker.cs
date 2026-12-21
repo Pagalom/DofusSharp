@@ -19,10 +19,48 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
     private ulong? _remaining;
     private ForgemagingRune? _rune;
     private bool _request, _consumed;
-    private bool _ingressSlot, _ingressReady;
+    private enum RuneMode { Legacy, Slot, Direct }
+    private RuneMode _mode;
+    private bool _ingressReady;
     private long _sequence;
+    private (ulong Uid, ForgemagingRune Rune)? _signature, _previousSlot;
+    private bool _signatureConsumed;
+    private ulong? _signatureRemaining;
+    private static bool IsSignature(ForgemagingRune rune) => rune.IsSpecial &&
+        rune.Name.Equals("Rune de Signature", StringComparison.OrdinalIgnoreCase);
+    private void KeepSignature(ulong uid, ForgemagingRune rune)
+    {
+        _signature = (uid, rune);
+        _signatureRemaining = null;
+        _signatureConsumed = false;
+    }
+    private void RememberSlot(ulong next)
+    {
+        _previousSlot = null;
+        if (_mode != RuneMode.Slot || _runeUid == next || _rune is null || _remaining == 0) return;
+        if (IsSignature(_rune)) KeepSignature(_runeUid, _rune);
+        else _previousSlot = (_runeUid, _rune);
+    }
+    internal string Visit => _segment;
+    internal bool IsRequestedSlot(ulong uid) => uid != 0 && uid == _runeUid && uid != _targetUid;
+    internal void SetSpecial(ulong uid, ForgemagingRune rune)
+    {
+        if (!rune.IsSpecial || !IsRequestedSlot(uid) || _consumed) return;
+        if (IsSignature(rune) && _previousSlot is { } main && _mode == RuneMode.Slot)
+        {
+            KeepSignature(uid, rune);
+            (_runeUid, _rune) = main;
+        }
+        else _rune = rune;
+        _previousSlot = null;
+    }
     internal string? LastGapReason { get; private set; }
-    internal void RefreshRunes(IReadOnlyList<ForgemagingRune> values) => _runes = values;
+    internal void RefreshRunes(IReadOnlyList<ForgemagingRune> values)
+    {
+        _runes = values;
+        if (!_consumed && _rune is { IsSpecial: false } pending)
+            _rune = values.FirstOrDefault(r => r.Id == pending.Id) ?? pending with { UnitPrice = null };
+    }
     internal void Invalidate()
     {
         _before = null; _rune = null; _request = _consumed = false;
@@ -44,14 +82,23 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
                     return ForgemagingTrackingUpdate.Ignored;
                 long quantity = unchecked((long)rawQuantity.Value);
                 if (slotUid == _targetUid) return ForgemagingTrackingUpdate.Ignored;
-                if (_consumed) return Gap("rune-slot-changed-during-attempt");
+                if (_consumed || _signatureConsumed) return Gap("rune-slot-changed-during-attempt");
+                if (quantity <= 0 && _signature?.Uid == slotUid)
+                {
+                    _signature = null;
+                    return ForgemagingTrackingUpdate.Ignored;
+                }
                 if (quantity <= 0)
                 {
                     if (slotUid != _runeUid) return ForgemagingTrackingUpdate.Ignored;
                     _runeUid = 0;
                 }
-                else _runeUid = slotUid.Value;
-                _ingressSlot = true; _ingressReady = false;
+                else
+                {
+                    RememberSlot(slotUid.Value);
+                    _runeUid = slotUid.Value;
+                }
+                _mode = RuneMode.Slot; _ingressReady = false;
                 _rune = null; _remaining = null; _request = false;
                 return ForgemagingTrackingUpdate.Ignored;
             }
@@ -63,19 +110,29 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
                 ulong? value = ready?.Any(field => field.Number == 1) == true
                     ? LiveForgemagingProtocol.Scalar(ready, 1) : 0;
                 if (value is null or > 1) return Gap("ready-request-unrecognized");
-                if (!_ingressSlot || _rune is null || _runeUid == 0) return ForgemagingTrackingUpdate.Ignored;
+                if (_mode != RuneMode.Slot || _rune is null || _runeUid == 0) return ForgemagingTrackingUpdate.Ignored;
                 if (value == 0) { _ingressReady = false; _request = false; return ForgemagingTrackingUpdate.Ignored; }
                 if (_consumed) return Gap("overlapping-ready-requests");
                 _ingressReady = true; _request = true;
                 return ForgemagingTrackingUpdate.Ignored;
             }
-            if (key != "jxu") return ForgemagingTrackingUpdate.Ignored;
+            if (key is not ("jxu" or LiveForgemagingProtocol.DirectKey)) return ForgemagingTrackingUpdate.Ignored;
             var fields = LiveForgemagingProtocol.Fields(body);
             ulong? uid = LiveForgemagingProtocol.Scalar(fields, 1);
-            // A single confirmed result is one rune, even when the client later repeats the action.
-            if (uid is not > 0 || LiveForgemagingProtocol.Scalar(fields, 2) != 1 || _consumed) return Gap("rune-request-unrecognized");
+            bool direct = key == LiveForgemagingProtocol.DirectKey;
+            if (uid is not > 0 || uid == _targetUid || LiveForgemagingProtocol.Scalar(fields, 2) != 1 ||
+                (direct && LiveForgemagingProtocol.Scalar(fields, 3) != 1) || _consumed)
+                return Gap("rune-request-unrecognized");
+
+            // A direct click identifies the rune stack without a separate slot/ready
+            // exchange. Require a fresh description, even for the same stack.
+            if (_signatureConsumed) return Gap("signature-consumed-without-result");
+            RememberSlot(uid.Value);
             if (_runeUid != uid) { _rune = null; _remaining = null; }
-            else if (_rune is not null) _rune = _runes.FirstOrDefault(r => r.Id == _rune.Id);
+            if (direct) _rune = null;
+            else if (_rune is { IsSpecial: false }) _rune = _runes.FirstOrDefault(r => r.Id == _rune.Id);
+            _mode = direct ? RuneMode.Direct : RuneMode.Legacy;
+            _ingressReady = false;
             _runeUid = uid.Value; _request = true;
             return ForgemagingTrackingUpdate.Ignored;
         }
@@ -93,8 +150,22 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
         if (key is "irx" or "iqm")
         {
             var mutation = LiveStockProtocol.Decode(key, body);
-            if (mutation is null || mutation.Uid != _runeUid || _rune is null) return ForgemagingTrackingUpdate.Ignored;
-            if (_ingressSlot && !_ingressReady) return Gap("consumption-without-ready");
+            if (mutation is null || _rune is null) return ForgemagingTrackingUpdate.Ignored;
+            // A signature can accompany the main rune. Only the matching stack
+            // decrement AND a confirmed result attach it to the same attempt.
+            if (_signature is { } signature && mutation.Uid == signature.Uid && mutation.Uid != _runeUid)
+            {
+                if (!_request || _signatureConsumed) return ForgemagingTrackingUpdate.Ignored;
+                ulong left = key == "iqm" ? 0 : mutation.Quantity;
+                if (_signatureRemaining is { } prior && (prior <= left || prior - left != 1))
+                    return ForgemagingTrackingUpdate.Ignored;
+                _signatureRemaining = left;
+                _signatureConsumed = true;
+                return ForgemagingTrackingUpdate.Ignored;
+            }
+            if (mutation.Uid != _runeUid) return ForgemagingTrackingUpdate.Ignored;
+            if (_mode == RuneMode.Slot && !_ingressReady) return Gap("consumption-without-ready");
+            if (_mode == RuneMode.Direct && !_request) return ForgemagingTrackingUpdate.Ignored;
             ulong quantity = key == "iqm" ? 0 : mutation.Quantity;
             if (_remaining is { } old)
             {
@@ -114,9 +185,14 @@ internal sealed class ForgemagingWorkshopTracker(ForgemagingSession session, For
         var before = map(_before); var after = result.Item is { } next ? map(next) : before;
         if (before is null || after is null) return Gap("item-effects-unrecognized");
         double? sink = result.Item is null ? session.Sink : result.Sink;
-        var outcome = Classify(result, _rune, before, after, session.Sink);
-        ForgemagingSessionActions.RecordObserved(session, _rune, outcome, before, after,
+        // No inferred success, target statistic or odds for special effects.
+        var outcome = _rune.IsSpecial ? ForgemagingOutcome.Unconfirmed :
+            Classify(result, _rune, before, after, session.Sink);
+        bool recorded = ForgemagingSessionActions.RecordObserved(session, _rune, outcome, before, after,
             $"{_segment}:{_sequence}", atUtc, sink, result.Code);
+        if (recorded && _signatureConsumed) session.Attempts[^1].Signature = _signature?.Rune;
+        if (_signatureRemaining == 0) _signature = null;
+        _signatureConsumed = false;
         _before = result.Item ?? _before; _consumed = _request = false;
         return ForgemagingTrackingUpdate.Recorded;
     }

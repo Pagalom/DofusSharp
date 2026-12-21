@@ -36,6 +36,7 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
     private IReadOnlyDictionary<Characteristic,double>? _roll;
     private OverlayAcquisition? _origin;
     private long? _paid;
+    private ForgemagingReceipt _fmReceipt = ForgemagingReceipt.Empty;
     private double _fmCost;
     private bool _fmKnown = true;
     private string _rollLabel = "Jet moyen";
@@ -49,16 +50,19 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
         stock.Changed += StockInputsChanged;
         servers.ServerSelectionChanged += ClientChanged;servers.PlayedServerChanged += ClientChanged;
         _contextWindow=clients.SelectedClient?.Key;_contextServer=ActiveGameServer;
+        ReconcileRuneServer();
         _=CrushingSearch;ReconcileEquipmentSearchServer();
         if(petAnalysis is not null)petAnalysis.Changed+=PetInputsChanged;
         _poll = Task.Run(()=>PollAsync(_stop.Token));
     }
-    public Task FocusAsync(IItem item, string? server = null,bool show=true)
+    public Task FocusAsync(IItem item, string? server = null,bool show=true, CrushingFocusChoice? choice = null)
     {
         if(show)Request(WorkspaceOverlayKind.Profitability);
-        return FocusCoreAsync(item,server ?? ActiveGameServer ?? servers.ServerName,null,null,null,"Jet moyen",0,true);
+        server ??= EquipmentSearchServer;
+        var simulation = server is not null ? SimulationFor(server, item.DofusDbId) : null;
+        return FocusCoreAsync(item,server,null,null,null,(simulation ?? DefaultSimulation).Label,0,true,choice: choice);
     }
-    public async Task FocusOwnedAsync(OwnedForgemagingEquipment owned,string? server=null,bool show=true)
+    public async Task FocusOwnedAsync(OwnedForgemagingEquipment owned,string? server=null,bool show=true, CrushingFocusChoice? choice = null)
     {
         if(show)Request(WorkspaceOverlayKind.Profitability);
         var intent=Interlocked.Increment(ref _focusIntent);var window=TargetWindow;
@@ -71,27 +75,31 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
             owned.Acquisition?.Kind==EquipmentAcquisitionKind.Craft?OverlayAcquisition.Craft:OverlayAcquisition.Purchase,
             owned.AcquisitionCost,owned.Roll is null?"Jet réel indisponible":"Jet réel",owned.KnownRuneCost,
             owned.UnpricedRunes==0 && !owned.UnobservedChanges &&
-                (owned.Acquisition?.Kind==EquipmentAcquisitionKind.Purchase || !owned.FmCostUnknown),owned.Key);
+                (owned.Acquisition?.Kind==EquipmentAcquisitionKind.Purchase || !owned.FmCostUnknown),owned.Key,choice,owned.Receipt);
     }
     private async Task FocusCoreAsync(IItem item, string? server, IReadOnlyDictionary<Characteristic,double>? roll,
-        OverlayAcquisition? origin, long? paid, string label, double fmCost, bool fmKnown,string? instanceIdentity=null)
+        OverlayAcquisition? origin, long? paid, string label, double fmCost, bool fmKnown,string? instanceIdentity=null, CrushingFocusChoice? choice = null,
+        ForgemagingReceipt? receipt = null)
     {
         if (string.IsNullOrWhiteSpace(server)) return;
-        Interlocked.Increment(ref _focusIntent);
+        var intent = Interlocked.Increment(ref _focusIntent);
         bool sameInstance=instanceIdentity is not null && _instanceIdentity==instanceIdentity && _server==server && _item?.DofusDbId==item.DofusDbId;
         if(!sameInstance){_focusId=Guid.NewGuid();_wasCrushed=false;}
         _instanceIdentity=instanceIdentity;
         _item=item;_server=server;_window=clients.SelectedClient?.Key;_roll=roll;_origin=origin;_paid=paid;
-        _rollLabel=label;_fmCost=fmCost;_fmKnown=fmKnown;
+        _fmReceipt=receipt ?? ForgemagingReceipt.Empty;
+        _rollLabel=label;_fmCost=receipt?.KnownCost ?? fmCost;_fmKnown=fmKnown;
         if(!sameInstance)Profitability=new(item,server,label,null,null,null,null,[],[],[],fmCost,fmKnown){FocusId=_focusId};
         Notify();
         await RefreshAsync(!sameInstance);
+        if (choice is { } selected && intent == FocusVersion && Profitability?.Scenario(selected.Stat) is not null)
+            ChooseFocus(selected.Stat);
     }
     public async Task RefreshAsync(bool reset = false)
     {
         var revision=Interlocked.Increment(ref _revision);
         var item=_item;var server=_server;var roll=_roll;var origin=_origin;var paid=_paid;
-        var rollLabel=_rollLabel;var fmCost=_fmCost;var fmKnown=_fmKnown;var focusId=_focusId;
+        var rollLabel=_rollLabel;var fmCost=_fmCost;var fmKnown=_fmKnown;var receipt=_fmReceipt;var focusId=_focusId;var instanceKey=_instanceIdentity;
         if (item is null || server is null) return;
         Loading=true;Error=null;Notify();
         try { await _calculationGate.WaitAsync(_stop.Token); }
@@ -102,14 +110,20 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
             using var scope=scopes.CreateScope();
             var pricing=scope.ServiceProvider.GetRequiredService<MarketPriceService>();
             var calculator=scope.ServiceProvider.GetRequiredService<EquipmentProfitabilityService>();
-            var context=await calculator.LoadContextAsync(server,_stop.Token,gameRunePricesOnly:true);
+            var context=await calculator.LoadContextAsync(server,_stop.Token);
             EquipmentProfitabilityResult? crushing=null;
             IReadOnlyList<OverlayPriceLine> ingredients=[];
             double? craft=null;
             if (item is Equipment equipment)
             {
                 // Missing real stats must not silently become a pessimistic or average roll.
-                var lines=roll ?? equipment.Characteristics.ToDictionary(l=>l.Characteristic,l=>(l.From+l.To)/2.0);
+                if (roll is null)
+                {
+                    var simulation = SimulationFor(server, equipment.DofusDbId) ?? DefaultSimulation;
+                    roll = simulation.Values(equipment);
+                    if (rollLabel != "Jet réel indisponible") rollLabel = simulation.Label;
+                }
+                var lines = roll;
                 crushing=await calculator.CalculateAsync(equipment,server,context,includeThresholds:false,
                     includeUnpricedScenarios:true,allowRemoteCoefficient:false,observedLines:lines);
                 crushing=AddDisplayScenarios(crushing,lines,context,pricing,scope.ServiceProvider);
@@ -153,9 +167,9 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
                     .GetService<EquipmentMarketOfferBook>()?.SnapshotFor(server, item.DofusDbId, DateTime.UtcNow))
                 : null;
             var value=new ProfitabilityOverlaySnapshot(item,server,rollLabel,crushing,buy,craft,sale?.Value,
-                ingredients,checks,runeChecks,fmCost,fmKnown){FocusId=focusId,PurchaseDetails=purchaseDetails,WasCrushed=_wasCrushed,
-                PurchaseOffers=offers?.Prices??[],
-                HasExo=item is Equipment eq && CrushingFocusRules.HasExo(eq,roll ?? eq.Characteristics.ToDictionary(l=>l.Characteristic,l=>(l.From+l.To)/2.0))};
+                ingredients,checks,runeChecks,fmCost,fmKnown){FocusId=focusId,InstanceKey=rollLabel == "Jet réel indisponible" ? null : instanceKey,Receipt=receipt,PurchaseDetails=purchaseDetails,WasCrushed=_wasCrushed,
+                MarketPurchase=purchase?.TotalCost, PurchaseOffers=offers?.Prices??[],
+                HasExo=item is Equipment eq && roll is not null && CrushingFocusRules.HasExo(eq,roll)};
             if (revision != Volatile.Read(ref _revision)) return;
             Profitability=value;
             if(reset || _selectionFocusId!=value.FocusId) Selection.Reset(value,origin);else Selection.Refresh(value);
@@ -166,13 +180,27 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
         finally { _calculationGate.Release();if(revision==Volatile.Read(ref _revision)) {Loading=false;Notify();} }
     }
     public void ChooseRoute(OverlayRoute route) { if (Profitability?.AvailableRoutes.Contains(route) != true) return; Selection.SelectRoute(route);Notify(); }
-    public void ChooseFocus(Characteristic? focus) { if (focus is { } stat && (Profitability?.Item is not Equipment eq || !CrushingFocusRules.CanFocus(eq,stat))) return; Selection.SelectFocus(focus);Notify(); }
+    public void ChooseFocus(Characteristic? focus)
+    {
+        if (Profitability?.Scenario(focus) is null ||
+            focus is { } stat && (Profitability.Item is not Equipment eq || !CrushingFocusRules.CanFocus(eq, stat))) return;
+        Selection.SelectFocus(focus);
+        if (_instanceIdentity is { } key) fm?.ChooseCrushingFocus(key, new(focus));
+        Notify();
+    }
+    public void RestoreAutoFocus()
+    {
+        if (Profitability is not { } current) return;
+        Selection.AutoFocus(current);
+        if (_instanceIdentity is { } key) fm?.ChooseCrushingFocus(key, null);
+        Notify();
+    }
     public void Notify() => Changed?.Invoke();
     public void Request(WorkspaceOverlayKind kind) => ShowRequested?.Invoke(kind);
     private void PriceChanged(object? sender,MarketDataChangedEventArgs args)
     {
         SearchIndicatorPricesChanged(args);
-        if(args.ObjectType==MarketObjectType.Rune && string.Equals(args.ServerName,ActiveGameServer,StringComparison.OrdinalIgnoreCase))RuneInputsChanged();
+        if(args.ObjectType==MarketObjectType.Rune && string.Equals(args.ServerName,RuneMarketServer,StringComparison.OrdinalIgnoreCase))RuneInputsChanged();
         var pets=_pets;
         if(pets is not null && string.Equals(args.ServerName,pets.Server,StringComparison.OrdinalIgnoreCase) &&
             (args.DofusDbId==0 || pets.RelevantPriceItems.Count==0 || pets.RelevantPriceItems.Contains(args.DofusDbId))) PetInputsChanged();
@@ -180,14 +208,22 @@ public sealed partial class OverlayWorkspaceService(IServiceScopeFactory scopes,
     }
     private void ClientChanged()
     {
+        ReconcileRuneServer();
         var window=clients.SelectedClient?.Key;var server=ActiveGameServer;
-        if(_contextWindow != window || _contextServer != server)
+        bool gameChanged = _contextWindow != window || _contextServer != server;
+        if (!gameChanged && string.Equals(_searchSyncServer, EquipmentSearchServer, StringComparison.OrdinalIgnoreCase)) return;
+
+        _contextWindow=window;_contextServer=server;
+        Interlocked.Increment(ref _revision);
+        Interlocked.Increment(ref _focusIntent);
+        Profitability=null;Loading=false;Error=null;_item=null;
+        ReconcileEquipmentSearchServer();
+        if (gameChanged)
         {
-            _contextWindow=window;_contextServer=server; Interlocked.Increment(ref _revision);Interlocked.Increment(ref _focusIntent);
-            ReconcileEquipmentSearchServer();
-            RuneRanking=[];RuneRankingServer=null;RuneInputsChanged();
-            Profitability=null;Loading=false;Error=null;_item=null;Owned=[];OwnedServer=null;_lastFm=null;_pets=null;_modules.Clear();
-            _breedingSignature=null;_fmSignature=null;PetError=null;PetInputsChanged();Notify(); }
+            Owned=[];OwnedServer=null;_lastFm=null;_pets=null;_modules.Clear();
+            _breedingSignature=null;_fmPlan=null;PetError=null;PetInputsChanged();
+        }
+        Notify();
     }
     public void Dispose()
     { _stop.Cancel(); prices.Changed-=PriceChanged;fm.Changed-=FmChanged;clients.Changed-=ClientChanged;stock.Changed-=StockInputsChanged;

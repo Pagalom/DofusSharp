@@ -81,15 +81,10 @@
                             {
                                 <details class="small py-2">
                                     <summary>Comparaison et coûts</summary>
-                                    <div class="d-flex flex-wrap gap-3 my-2">
-                                        <span>Estimé <strong class="d-block">@Kamas(result.EstimatedValue)</strong></span>
-                                        <span>Obtenu <strong class="d-block">@Kamas(result.ObtainedValue)</strong></span>
-                                        <span>Écart <strong class="d-block">@SignedKamas(result.Difference)</strong></span>
+                                    <div class="my-2">Gain réel <strong>@Kamas(result.ObtainedValue)</strong></div>
+                                    <div style="container-type:inline-size">
+                                        <CrushEstimates Detail="result" Coefficient="equipment.CoefficientPercent" Gain="result.ObtainedValue" />
                                     </div>
-                                    @if (result.EstimatedValue.HasValue)
-                                    {
-                                        <p class="small text-body-secondary mb-2">Estimation reconstituée au coefficient observé · @(result.EstimatedFocus is { } focus ? $"Focus estimé {focus.ToDisplayName()}" : "Sans focus")</p>
-                                    }
                                     <div>FM suivie <strong>@(result.FmRunes == 0 ? "—" : $"{result.FmRunes:N0} rune(s) · {Kamas(result.KnownFmCost)}")</strong>
                                         @if (result.UnpricedFmRunes > 0) { <span class="text-warning"> · @result.UnpricedFmRunes sans prix</span> }
                                     </div>
@@ -97,13 +92,7 @@
                                     {
                                         <details class="mb-2">
                                             <summary>Runes consommées</summary>
-                                            <ul class="list-unstyled mb-1">
-                                                @foreach (var use in result.FmBreakdown)
-                                                {
-                                                    <li>@use.Name × @use.Count · @BestCrush.Components.Pages.ForgemagingWorkspace.OutcomeName(use.Outcome)
-                                                        · @(use.Unpriced == use.Count ? "Prix manquant" : use.Unpriced > 0 ? $"≥ {Kamas(use.KnownCost)}" : Kamas(use.KnownCost))</li>
-                                                }
-                                            </ul>
+                                            <FmReceiptView Receipt="BestCrush.Domain.Models.ForgemagingReceipt.FromHistory(result.FmBreakdown)" />
                                         </details>
                                     }
                                     <div>Craft estimé <strong>@Kamas(result.EstimatedCraftCost)</strong></div>
@@ -115,7 +104,7 @@
                                     @if (result.Runes.Count > 0)
                                     {
                                         <table class="table table-sm align-middle mt-2">
-                                            <thead><tr><th>Rune</th><th class="text-end">Prévues</th><th class="text-end">Obtenues</th></tr></thead>
+                                            <thead><tr><th>Rune</th><th class="text-end">@(result.FocusEvidence == CrushFocusEvidence.Legacy ? "Prévues" : "Recalculées")</th><th class="text-end">Obtenues</th></tr></thead>
                                             <tbody>
                                                 @foreach (var rune in result.Runes)
                                                 { <tr><td>@rune.Name</td><td class="text-end">@rune.Estimated?.ToString("0.##")</td><td class="text-end">@rune.Obtained</td></tr> }
@@ -130,7 +119,7 @@
                         @foreach (var rune in session.Runes.OrderBy(r => r.RuneName))
                         {
                             <div class="py-2 border-bottom">
-                                <div class="d-flex justify-content-between gap-3"><span>@rune.RuneName <span class="small text-body-secondary">× @rune.Quantity.ToString("N0")</span></span><strong class="text-nowrap">@Kamas(rune.Value)</strong></div>
+                                <div class="d-flex justify-content-between gap-3"><span>@rune.RuneName <span class="small text-body-secondary">× @rune.Quantity.ToString("N0")</span></span><strong class="text-nowrap">@Kamas(rune.Value * (1 - session.DiscountPercent / 100))</strong></div>
                                 @foreach (var lot in rune.Lots.OrderByDescending(l => l.LotQuantity))
                                 {
                                     <div class="small d-flex flex-wrap justify-content-between gap-2 mt-1">
@@ -146,8 +135,9 @@
                         }
                     </div>
                 </div>
-                <div class="text-end mt-3"><span class="small text-body-secondary">Valeurs enregistrées au moment du concassage</span><div>Valeur brute : <strong>@Kamas(session.TotalValue)</strong></div>
+                <div class="text-end mt-3"><span class="small text-body-secondary">Valeurs enregistrées au moment du concassage</span>
                     @if (session.DiscountPercent > 0 && session.DiscountedTotalValue.HasValue) { <div>@(session.DiscountPercent == RuneSaleValuation.ListingTaxPercent ? "Après taxe de mise en vente de" : "Ancienne décote de") @session.DiscountPercent.ToString("0.##") % : <strong>@Kamas(session.DiscountedTotalValue)</strong></div> }
+                    else { <div><strong>@Kamas(session.DiscountedTotalValue ?? session.TotalValue * (1 - session.DiscountPercent / 100))</strong></div> }
                 </div>
             }
             else

@@ -1,4 +1,5 @@
 @using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
 @using BestCrush.Services
 @using Microsoft.Extensions.DependencyInjection
 @inject IServiceProvider Services
@@ -16,12 +17,13 @@
     [Parameter] public long ItemId { get; set; }
     [Parameter] public string Name { get; set; } = "";
     [Parameter] public bool Crushing { get; set; }
+    [Parameter] public CrushingFocusChoice? Choice { get; set; }
     [Parameter] public IReadOnlyList<ForgemagingLine>? Roll { get; set; }
     [Parameter] public IReadOnlyList<CraftRecipeIngredient>? Recipe { get; set; }
 
     private void Open()
     {
         if (string.IsNullOrWhiteSpace(ServerName) || ItemId <= 0) return;
-        Services.GetService<ItemEconomicGraphState>()?.Open(new(ServerName, ObjectType, ItemId, Name, Crushing) { Roll = Roll, Recipe = Recipe });
+        Services.GetService<ItemEconomicGraphState>()?.Open(new(ServerName, ObjectType, ItemId, Name, Crushing) { Roll = Roll, Recipe = Recipe, Choice = Choice });
     }
 }

@@ -1,0 +1,30 @@
+@using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
+
+<span class="crush-multiplier @(Unknown ? "unknown" : Source == CoefficientSource.DofocusInitial ? "dofocus" : null)"
+      title="@(Unknown ? "INCONNUE" : Source == CoefficientSource.DofocusInitial ? "Dofocus" : null)">@Text</span>
+
+@code {
+    [Parameter, EditorRequired] public int Level { get; set; }
+    [Parameter] public double? Percent { get; set; }
+    [Parameter] public CoefficientSource? Source { get; set; }
+    [Parameter] public Characteristic? Stat { get; set; }
+    [Parameter] public Characteristic? Focus { get; set; }
+    [Parameter] public bool IncludePercent { get; set; }
+
+    private bool Unknown => CrushingCoefficient.IsUnknown(Percent, Source);
+    private string Text
+    {
+        get
+        {
+            if (Level <= 0) return "—";
+            double value = CrushingCoefficient.Multiplier(Level, Percent, Source);
+            if (Stat is { } stat) value *= CrushingCoefficient.FocusShare(stat, Focus);
+            string number = value < .01 ? value.ToString("0.00######")
+                : Math.Round(value, 2, MidpointRounding.AwayFromZero).ToString("0.00");
+            string label = Unknown ? $"[×{number}]" : $"×{number}";
+            if (!IncludePercent) return label;
+            return Unknown ? $"[100 %] · {label}" : $"{Percent:0.##} % · {label}";
+        }
+    }
+}

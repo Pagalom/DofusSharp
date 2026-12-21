@@ -27,7 +27,8 @@ public static class OverlayMarketFreshness
         !line.HasPrice || line.Purchase?.Freshness!=DataFreshness.Fresh,line.DofusDbId){ObservedAtUtc=Oldest(line.Purchase?.UsedObservations)};
     public static OverlayPriceLine Rune(Rune rune,MarketValueResult? price) =>
         new(rune.Name,1,price?.Value,price?.Value,Warning:price?.Freshness!=DataFreshness.Fresh,ItemId:rune.DofusDbId)
-        {ObservedAtUtc=Oldest(price?.UsedObservations)};
+        {ObservedAtUtc=Oldest(price?.UsedObservations), PriceSource=price?.UnitValuation?.Reference.Source,
+            ReferenceLot=price?.UnitValuation?.Reference.Quantity};
     public static OverlayEquipmentIndicators From(Equipment equipment,EquipmentProfitabilityResult? calculation)
     {
         var craft=calculation?.CraftCost.Resources.Select(Ingredient).ToArray()

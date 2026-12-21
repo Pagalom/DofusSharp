@@ -49,10 +49,12 @@ public partial class Server
                 _ => GetEffectiveBenefit
             };
 
-        return group
-            .OrderByDescending(
-                selector
-            )
+        // An incomplete total cannot outrank a priced focus. When the selected
+        // cost is unknown, the rune value still determines the best focus.
+        return group.OrderByDescending(row => CrushingFocusRules.FullyPriced(row.Runes, row.RuneValues))
+            .ThenByDescending(selector)
+            .ThenByDescending(row => row.AdjustedRuneValue)
+            .ThenBy(row => row.FocusedCharacteristic)
             .First();
     }
 

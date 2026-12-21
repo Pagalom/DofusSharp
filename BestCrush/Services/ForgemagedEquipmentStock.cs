@@ -11,7 +11,8 @@ public sealed record OwnedForgemagingEquipment(string Key, Equipment Equipment, 
     ForgemagingCrushComparison? Crushing, double? Gain, bool HasCoefficient, bool Fresh,
     double KnownRuneCost, int UnpricedRunes, bool UnobservedChanges)
 {
-    internal int RuneCount => Attempts.Sum(attempt => attempt.RuneCount);
+    internal ForgemagingReceipt Receipt => ForgemagingReceipt.FromAttempts(Attempts);
+    internal int RuneCount => Attempts.Sum(attempt => attempt.RuneCount + (attempt.Signature is null ? 0 : 1));
     internal bool HasOver { get; init; }
     internal bool HasExo { get; init; }
     public EquipmentAcquisition? Acquisition { get; init; }
@@ -138,8 +139,9 @@ internal static class ForgemagedEquipmentStock
             market.Runes, context with { ResalePrices = market.ResalePrices });
         if (before is null && comparison is not null)
             comparison = comparison with { Current = null, PreparationCeiling = null };
-        var knownCost = attempts.Sum(attempt => (attempt.Rune.UnitPrice ?? 0) * attempt.RuneCount);
-        var unpriced = attempts.Where(attempt => attempt.Rune.UnitPrice is null).Sum(attempt => attempt.RuneCount);
+        var receipt = ForgemagingReceipt.FromAttempts(attempts);
+        var knownCost = receipt.KnownCost;
+        var unpriced = receipt.Unpriced;
         bool unobservedChanges = last is not null &&
             (roll is not null && !SameRoll(last.After, roll) ||
                 attempts.Zip(attempts.Skip(1)).Any(pair => !SameRoll(pair.First.After, pair.Second.Before)));

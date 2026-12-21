@@ -43,7 +43,7 @@ public sealed class PetMarketOverlayTest
         var purchase=new PetAssessment(new(100,"À acheter",null,18),null,new(1,0,100,"normal",false),null,[plan],plan,null);
         var owned=new PetAssessment(new(101,"Déjà possédé",null,18),null,null,null,[],null,null);
         var report=Report() with {Owned=[owned],Purchases=[purchase],BestFoodValue=new(food,100,10)};
-        using var provider=new ServiceCollection().AddLogging().AddSingleton(new ItemsService(null!,null!,null!,null!,null!)).BuildServiceProvider();
+        using var provider=new ServiceCollection().AddLogging().AddSingleton(new global::BestCrush.Services.BestCrushSettingsService(Moq.Mock.Of<Microsoft.Maui.Storage.IPreferences>())).AddSingleton(new ItemsService(null!,null!,null!,null!,null!)).BuildServiceProvider();
         await using var renderer=new HtmlRenderer(provider,provider.GetRequiredService<ILoggerFactory>());
         var root=await renderer.Dispatcher.InvokeAsync(()=>renderer.RenderComponentAsync<PetMarketOverlay>(ParameterView.FromDictionary(new Dictionary<string,object?>{{"Report",report},{"ServerKnown",true}})));
         var html=await renderer.Dispatcher.InvokeAsync(()=>WebUtility.HtmlDecode(root.ToHtmlString()));

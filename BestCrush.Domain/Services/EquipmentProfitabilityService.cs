@@ -22,14 +22,8 @@ public sealed partial class EquipmentProfitabilityService(
             (long DofusDbId, int Quantity),
             MarketPriceObservation>
             runePrices =
-                includeCrushingData || includeRunePrices ? await marketPriceService
-                    .GetLatestObservationsForServerAsync(
-                        MarketObjectType.Rune,
-                        serverName,
-                        cancellationToken,
-                        excludeUnavailableLots: true,
-                        source: gameRunePricesOnly ? MarketPriceSource.InGameAutomatic : null
-                    ) : new Dictionary<(long DofusDbId, int Quantity), MarketPriceObservation>();
+                includeCrushingData || includeRunePrices
+                    ? await marketPriceService.GetRunePricesAsync(serverName, cancellationToken, gameRunePricesOnly) : new Dictionary<(long DofusDbId, int Quantity), MarketPriceObservation>();
 
         IReadOnlyDictionary<
             (long DofusDbId, int Quantity),
@@ -129,25 +123,8 @@ public sealed partial class EquipmentProfitabilityService(
             );
         }
 
-        Dictionary<Characteristic, double>
-            estimatedLines =
-                observedLines is not null ? new(observedLines) : equipment.Characteristics
-                    .ToDictionary(
-                        characteristic =>
-                            characteristic.Characteristic,
-                        characteristic =>
-                            settingsProvider
-                                .CrushYieldEstimationMode ==
-                                    CrushYieldEstimationMode.Conservative
-                                ? Math.Min(
-                                    characteristic.From,
-                                    characteristic.To
-                                )
-                                : (
-                                    characteristic.From +
-                                    characteristic.To
-                                ) / 2.0
-                    );
+        Dictionary<Characteristic, double> estimatedLines = observedLines is not null
+            ? new(observedLines) : CrushingRoll.Values(equipment, settingsProvider.CrushYieldEstimationMode);
 
         IReadOnlyList<Rune> potentialRunes =
             crushService

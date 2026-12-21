@@ -145,9 +145,9 @@ public sealed partial class HistoryService
             HistorySortColumn.Value =>
                 descending
                     ? query.OrderByDescending(session =>
-                        session.TotalValue)
+                        session.DiscountedTotalValue ?? session.TotalValue * (1 - session.DiscountPercent / 100))
                     : query.OrderBy(session =>
-                        session.TotalValue),
+                        session.DiscountedTotalValue ?? session.TotalValue * (1 - session.DiscountPercent / 100)),
 
             _ =>
                 descending

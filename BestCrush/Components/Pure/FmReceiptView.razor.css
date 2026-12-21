@@ -1,0 +1,12 @@
+.fm-receipt { min-width:0; max-height:var(--ticket-height,21rem); overflow:auto; scrollbar-width:thin; margin-top:.4rem; }
+table { width:100%; border-collapse:separate; border-spacing:0; font-size:clamp(11px,.88em,14px); font-variant-numeric:tabular-nums; color:inherit; }
+th,td { white-space:nowrap; padding:.32em .36em; text-align:right; border-bottom:1px solid var(--line,var(--bc-border,#496462)); }
+th { position:sticky; background:var(--surface,var(--bc-surface,#202e34)); color:var(--gold,var(--bc-gold,#e8c080)); z-index:1; }
+thead th { top:0; }
+tfoot th { bottom:0; border-top:1px solid var(--line,var(--bc-border,#496462)); }
+th:first-child,td:first-child { text-align:left; width:100%; }
+td div { display:flex; align-items:center; gap:.3em; }
+td span { min-width:3.4em; max-width:13em; overflow:hidden; text-overflow:ellipsis; }
+td:last-child { font-weight:650; }
+tbody tr:hover { background:#ffffff0c; }
+.fm-empty { padding:.5rem 0; opacity:.75; }

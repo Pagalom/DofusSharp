@@ -25,6 +25,13 @@ public static class RuneMarketRanking
             .Select(quote => ((int Lot, long Price)?)(quote.Lot, quote.Price!.Value)).FirstOrDefault();
     }
 
+    public static RuneQuote? Quote(long id, IReadOnlyDictionary<(long, int), MarketPriceObservation> prices)
+    {
+        if (prices is RunePriceBook book) return book.Quote(id);
+        // Reconstructed histories and filtered markets can also supply plain dictionaries.
+        return Reference(prices.Values.Where(p => p.DofusDbId == id)) is { } reference ? new(reference) : null;
+    }
+
     public static MarketPriceObservation? Reference(IEnumerable<MarketPriceObservation> observations) =>
         observations.Where(quote => quote.Quantity is 1 or 10 or 100 or 1000 && quote.Price > 0 && !quote.IsCleared)
             .OrderBy(quote => (decimal)quote.Price / quote.Quantity).ThenBy(quote => quote.Quantity).FirstOrDefault();

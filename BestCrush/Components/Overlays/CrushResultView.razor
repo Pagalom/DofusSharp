@@ -1,0 +1,48 @@
+@using BestCrush.Services
+
+@{
+    var card = Result.Cards[_active < Result.Cards.Count ? _active : 0];
+}
+<article class="crush-result">
+    @if (Result.Cards.Count > 1)
+    {
+        <nav class="crush-tabs" aria-label="Objets concassés">
+            @for (int i = 0; i < Result.Cards.Count; i++)
+            {
+                int index = i;
+                var tab = Result.Cards[index];
+                <button type="button" class="@(index == _active ? "active" : null)"
+                        title="@tab.Title" aria-pressed="@(index == _active ? "true" : "false")"
+                        @onclick="() => _active = index">@tab.Title</button>
+            }
+        </nav>
+    }
+    <div class="result-heading">
+        <strong title="@card.Title">@(Result.Cards.Count > 1 && _active == 0 ? $"{Result.Cards.Count - 1} objets" : card.Title)</strong>
+        @if (card.Crush?.Coefficient is { } coefficient)
+        {
+            <span title="Coefficient">@coefficient.ToString("0.##") %</span>
+        }
+        <small>@card.Subtitle</small>
+        <button type="button" class="icon-button" title="Ouvrir le module" aria-label="Ouvrir le module"
+                @onclick="OpenRequested"><i class="bi bi-box-arrow-up-right"></i></button>
+    </div>
+    @if (card.Crush is { } summary) { <CrushResultSummary Summary="summary" /> }
+    <div class="crush-runes" @key="card.Key">
+        @if (card.Crush?.Receipt is { Count: > 0 } receipt)
+        {
+            <details class="crush-ticket">
+                <summary><i class="bi bi-receipt"></i> FM · @receipt.Count</summary>
+                <FmReceiptView Receipt="receipt" />
+            </details>
+        }
+        <OverlayPriceList Lines="card.Lines" CopyRequested="CopyRequested" />
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public OverlayModuleView Result { get; set; } = null!;
+    [Parameter] public EventCallback<IEnumerable<string>> CopyRequested { get; set; }
+    [Parameter] public EventCallback OpenRequested { get; set; }
+    private int _active;
+}

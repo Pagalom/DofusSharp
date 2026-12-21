@@ -5,6 +5,7 @@
 @inject IDataPriorityProvider DataPriorityProvider
 @inject BestCrush.Services.MarketSourceSelectionService SourceSelection
 @inject BestCrush.Services.OverlayService OverlayService
+@inject IServiceProvider Services
 
 @if (Visible)
 {
@@ -131,6 +132,7 @@
                 <option value="@CrushYieldEstimationMode.Average">
                     Jet moyen de concassage
                 </option>
+                <option value="@CrushYieldEstimationMode.Maximum">Jet maximum de concassage</option>
             </select>
 
             <div class="text-muted small mt-2 mb-4">
@@ -246,6 +248,7 @@
         if (!Enum.TryParse(args.Value?.ToString(), out CrushYieldEstimationMode mode) ||
             BestCrushSettings.CrushYieldEstimationMode == mode) return;
         BestCrushSettings.CrushYieldEstimationMode = mode;
+        (Services.GetService(typeof(BestCrush.Services.OverlayWorkspaceService)) as BestCrush.Services.OverlayWorkspaceService)?.ResetSimulations();
         await OverlayService.RefreshFocusedProfitabilityAsync();
         await OnYieldChanged.InvokeAsync();
     }

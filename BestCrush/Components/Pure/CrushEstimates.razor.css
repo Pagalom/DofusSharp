@@ -1,0 +1,14 @@
+.crush-estimates { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center;
+    gap:4px 8px; padding:6px 0; border-top:1px solid var(--line,var(--bc-border,#506461)); font-size:clamp(11px,.92em,14px);
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
+.basis { color:var(--muted,inherit); min-width:0; overflow:hidden; text-overflow:ellipsis; }
+strong,small { text-align:right; }
+small { font-size:.86em; }
+.above { color:var(--green,#a0cba9); }
+.below { color:var(--red,#ef9298); }
+@container (max-width:320px) {
+    .crush-estimates { grid-template-columns:1fr auto auto; }
+    .basis { grid-column:1/-1; font-size:10px; }
+    .basis:nth-child(2) { grid-row:2; }
+    .basis:nth-child(6) { grid-row:4; }
+}

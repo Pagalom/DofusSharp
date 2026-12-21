@@ -60,18 +60,179 @@ public sealed class ForgemagingCrushAssessmentTest
         var session = Session();
         var context = Context((1, 1, 11));
         session.Sink = 0;
-        var risky = CrushingPreparationPlanner.Plan(session, [Force()], context);
+        var expensive = Force() with { UnitPrice = 20 };
+        var risky = CrushingPreparationPlanner.Plan(session, [expensive], context);
+        Assert.Equal(PreparationStatus.Stop, risky.Status);
         Assert.Null(risky.Next);
         Assert.Contains("Conservez le jet actuel", risky.StopReason);
 
-        session.Sink = 50;
+        var cheap = CrushingPreparationPlanner.Plan(session, [Force()], context).Next!;
+        Assert.False(cheap.CoveredBySink);
+        Assert.Equal(34.496, cheap.EstimatedLossOnNonCritical, 3);
+        Assert.Equal(32.34 - .415 * 34.496 - 3, cheap.EstimatedNetGain, 4);
+
+        session.Sink = 1;
+        var safe = CrushingPreparationPlanner.Plan(session, [expensive], context).Next!;
+        Assert.True(safe.CoveredBySink);
+        Assert.Equal(12.34, safe.EstimatedNetGain, 2);
         session.Budget = 2;
-        Assert.Null(CrushingPreparationPlanner.Plan(session, [Force()], context).Next);
+        Assert.Equal(PreparationStatus.Budget, CrushingPreparationPlanner.Plan(session, [Force()], context).Status);
 
         session.Budget = null;
         var incomplete = CrushingPreparationPlanner.Plan(session, [Force()], Context());
         Assert.Null(incomplete.Next);
         Assert.Contains("données", incomplete.StopReason);
+    }
+
+    [Fact]
+    public void FocusChangesTheRecommendedRuneAndNeverSwitchesDuringAnAttempt()
+    {
+        var session = Session();
+        session.Lines.Add(new() { Characteristic = Characteristic.Intelligence, Current = 10, Minimum = 0, Maximum = 100 });
+        ForgemagingRune[] runes = [Force(), new(2, "Rune Ine", Characteristic.Intelligence, 1, 1)];
+        var prices = Context((1, 1, 10), (2, 1, 30));
+        var auto = CrushingPreparationPlanner.Plan(session, runes, prices);
+        Assert.Equal(Characteristic.Intelligence, auto.Current!.Focus);
+        var all = CrushingPreparationPlanner.Plan(session, runes, prices, new CrushingFocusChoice(null));
+        Assert.Null(all.Current!.Focus);
+        Assert.Equal(2, all.Next!.Rune.Id);
+        Assert.Equal(87.2, all.Next.EstimatedNetGain, 2);
+
+        var focus = new CrushingFocusChoice(Characteristic.Strength);
+        var fo = CrushingPreparationPlanner.Plan(session, runes, prices, focus);
+        Assert.Equal(1, fo.Next!.Rune.Id);
+        Assert.Equal(26.4, fo.Next.EstimatedNetGain, 2);
+        Assert.Equal(focus.Stat, fo.Next.OnCriticalSuccess.Focus);
+        var secondary = CrushingPreparationPlanner.Plan(session, [Force() with { UnitPrice = 50 }, runes[1]],
+            Context((1, 1, 10)), focus);
+        Assert.Equal(2, secondary.Next!.Rune.Id);
+        Assert.Equal(13.7, secondary.Next.EstimatedNetGain, 2);
+    }
+
+    [Fact]
+    public void PartialSinkOnlyExposesTheUncoveredWeightEvenWithAnAssumedCoefficient()
+    {
+        var session = Session();
+        session.Sink = 1;
+        var pa = new ForgemagingRune(2, "Rune Pa Fo", Characteristic.Strength, 3, 4);
+        var prices = Context((1, 1, 11)) with { Source = CoefficientSource.Unknown };
+        var plan = CrushingPreparationPlanner.Plan(session, [Force(), pa], prices);
+        Assert.True(plan.AssumedCoefficient);
+        Assert.Equal(pa, plan.Next!.Rune);
+        Assert.Equal(34.496, plan.Next.EstimatedLossOnNonCritical, 3);
+        Assert.Equal(48.51 - .415 * 34.496 - 4, plan.Next.EstimatedNetGain, 4);
+    }
+
+    [Fact]
+    public void OverOnKatarIsWorthLessOnAverageThanAfterACriticalSuccess()
+    {
+        var session = Session();
+        session.Level = 162;
+        session.Budget = 500;
+        session.Lines = [
+            new() { Characteristic = Characteristic.Strength, Current = 44, Minimum = 31, Maximum = 50 },
+            new() { Characteristic = Characteristic.Critical, Current = 5, Minimum = 4, Maximum = 5 }];
+        var prices = Context((2, 100, 399803)) with { CoefficientPercent = 363.63159 };
+        var plan = CrushingPreparationPlanner.Plan(session,
+            [new(1, "Rune Ra Fo", Characteristic.Strength, 10, 463),
+             new(2, "Rune Cri", Characteristic.Critical, 1, 3998.03)], prices, new CrushingFocusChoice(Characteristic.Critical));
+        var next = plan.Next!;
+        Assert.Equal("Over", next.Odds.Regime);
+        double increase = next.OnCriticalSuccess.Value - plan.Current!.Value;
+        Assert.Equal(16848, Math.Round(increase - 463));
+        Assert.Equal(increase * next.Odds.Success - 463, next.EstimatedNetGain, 4);
+        Assert.InRange(next.EstimatedNetGain, 1, 16847);
+    }
+
+    [Fact]
+    public void ExoContributesWeightButNeitherExoNorHuntingCanBeFocused()
+    {
+        var session = Session();
+        session.Lines.Add(new() { Characteristic = Characteristic.Intelligence, Current = 2 });
+        session.Lines.Add(new() { Characteristic = Characteristic.Hunting, Current = 1, Minimum = 1, Maximum = 1 });
+        var context = Context((1, 1, 11));
+        foreach (var stat in new[] { Characteristic.Intelligence, Characteristic.Hunting })
+            Assert.Equal(PreparationStatus.InvalidFocus,
+                CrushingPreparationPlanner.Plan(session, [Force()], context, new CrushingFocusChoice(stat)).Status);
+        var plan = CrushingPreparationPlanner.Plan(session, [Force()], context, new CrushingFocusChoice(Characteristic.Strength));
+        Assert.True(plan.Current!.Value > 344.96);
+        Assert.True(plan.Next!.EstimatedLossOnNonCritical > 0);
+    }
+
+    [Fact]
+    public void MissingPricesNeverMakeAnAttemptFreeAndDoNotHideAUsableFocus()
+    {
+        var session = Session();
+        session.Lines.Add(new() { Characteristic = Characteristic.Intelligence, Current = 10, Minimum = 0, Maximum = 100 });
+        var context = Context((1, 1, 11));
+        var unknown = new ForgemagingRune(2, "Rune Ine", Characteristic.Intelligence, 1, null);
+        var priced = CrushingPreparationPlanner.Plan(session, [Force(), unknown], context);
+        Assert.Equal(Characteristic.Strength, priced.Current!.Focus);
+        Assert.Equal(1, priced.Next!.Rune.Id);
+        Assert.NotEmpty(priced.Notices);
+        var stop = CrushingPreparationPlanner.Plan(session, [Force() with { UnitPrice = 99 }, unknown], context);
+        Assert.Equal(PreparationStatus.Stop, stop.Status);
+        Assert.NotEmpty(stop.Notices);
+        var noPrice = CrushingPreparationPlanner.Plan(session, [Force() with { UnitPrice = null }, unknown], context);
+        Assert.Equal(PreparationStatus.Incomplete, noPrice.Status);
+        Assert.Null(noPrice.Next);
+    }
+
+    [Fact]
+    public void AutoStillComparesNativeFocusOnExoticRollAndRespectsExplicitNoFocus()
+    {
+        var session = Session();
+        session.Lines.Add(new() { Characteristic = Characteristic.Intelligence, Current = 1 });
+        var prices = Context((1, 1, 500), (2, 1, 1));
+        ForgemagingRune[] runes = [Force(), new(2, "Rune Ine", Characteristic.Intelligence, 1, 1)];
+        var auto = CrushingPreparationPlanner.Plan(session, runes, prices);
+        var manual = CrushingPreparationPlanner.Plan(session, runes, prices, new CrushingFocusChoice(Characteristic.Strength));
+        var none = CrushingPreparationPlanner.Plan(session, runes, prices, new CrushingFocusChoice(null));
+        Assert.Equal(Characteristic.Strength, auto.Current!.Focus);
+        Assert.Equal(manual.Current!.Value, auto.Current.Value);
+        Assert.Null(none.Current!.Focus);
+        Assert.True(auto.Current.Value > none.Current.Value);
+        var expensiveExo = CrushingPreparationPlanner.Plan(session, runes, Context((1, 1, 1), (2, 1, 500)));
+        Assert.Null(expensiveExo.Current!.Focus);
+    }
+
+    [Fact]
+    public void ExoCanImproveAnIntelligenceFocusWithoutBecomingAFocus()
+    {
+        var session = Session();
+        session.Lines = [new() { Characteristic = Characteristic.Intelligence, Current = 10, Minimum = 0, Maximum = 100 }];
+        ForgemagingRune[] runes = [new(2, "Rune Ine", Characteristic.Intelligence, 1, 10000), Force()];
+        var prices = Context((2, 1, 500), (1, 1, 3));
+        var plan = CrushingPreparationPlanner.Plan(session, runes, prices);
+        Assert.Equal(Characteristic.Strength, plan.Next!.Rune.Characteristic);
+        Assert.Equal("Exo", plan.Next.Odds.Regime);
+        Assert.Equal(Characteristic.Intelligence, plan.Next.OnCriticalSuccess.Focus);
+        Assert.True(plan.Next.EstimatedNetGain > 0);
+        session.Lines.Add(new() { Characteristic = Characteristic.Strength, Current = 1 });
+        var after = CrushingPreparationPlanner.Plan(session, runes, prices);
+        Assert.Equal(Characteristic.Intelligence, after.Current!.Focus);
+        Assert.Equal(plan.Next.OnCriticalSuccess.Value, after.Current.Value, 6);
+    }
+
+    [Fact]
+    public void AutoComparesRuneAndFocusTogetherAgainstBestCurrentSale()
+    {
+        var session = Session();
+        foreach (var stat in new[] { Characteristic.Intelligence, Characteristic.Agility, Characteristic.Chance })
+            session.Lines.Add(new() { Characteristic = stat, Current = 10, Minimum = 0, Maximum = 100 });
+        ForgemagingRune[] runes = [Force() with { UnitPrice = 1000 },
+            new(2, "Rune Ine", Characteristic.Intelligence, 1, 1),
+            new(3, "Rune Age", Characteristic.Agility, 1, 1000), new(4, "Rune Cha", Characteristic.Chance, 1, 1000)];
+        var prices = Context((1, 1, 30), (2, 10, 299), (3, 1, 1), (4, 1, 1));
+        var auto = CrushingPreparationPlanner.Plan(session, runes, prices);
+        var manual = CrushingPreparationPlanner.Plan(session, runes, prices, new CrushingFocusChoice(Characteristic.Strength));
+        Assert.Equal(Characteristic.Strength, auto.Current!.Focus);
+        Assert.Equal(Characteristic.Intelligence, auto.Next!.OnCriticalSuccess.Focus);
+        Assert.Equal(Characteristic.Strength, manual.Next!.OnCriticalSuccess.Focus);
+        Assert.True(auto.Next.EstimatedNetGain > manual.Next.EstimatedNetGain);
+        Assert.Equal(auto.Next.OnCriticalSuccess.Value - auto.Current.Value - 1, auto.Next.EstimatedNetGain, 6);
+        var cheaper = CrushingPreparationPlanner.Plan(session, runes, Context((1, 1, 30), (2, 1, 25), (3, 1, 1), (4, 1, 1)));
+        Assert.Equal(Characteristic.Strength, cheaper.Next!.OnCriticalSuccess.Focus);
     }
 
     [Fact]

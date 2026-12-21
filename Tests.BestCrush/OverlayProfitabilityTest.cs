@@ -38,6 +38,19 @@ public sealed class OverlayProfitabilityTest
         choice.Reset(first,OverlayAcquisition.Purchase);
         Assert.Equal(Characteristic.Strength,choice.Focus);Assert.Equal(OverlayRoute.PurchaseCrush,choice.Route);
     }
+    [Fact] public void ManualFocusSurvivesExoAndFallsBackToAutoWhenTargetDisappears()
+    {
+        var choice=new OverlayProfitabilitySelection();
+        var first=Snapshot((null,100,true),(Characteristic.Strength,200,true));
+        choice.Reset(first,null);
+        choice.SelectFocus(Characteristic.Strength);
+        choice.Refresh(Snapshot((null,500,true),(Characteristic.Strength,200,true)) with { HasExo=true });
+        Assert.True(choice.ManualFocus);
+        Assert.Equal(Characteristic.Strength,choice.Focus);
+        choice.Refresh(Snapshot((null,100,true),(Characteristic.Intelligence,300,true)) with { HasExo=true });
+        Assert.False(choice.ManualFocus);
+        Assert.Equal(Characteristic.Intelligence,choice.Focus);
+    }
     [Fact] public void AutomaticallySelectedFocusTracksMarketChanges()
     {
         var choice=new OverlayProfitabilitySelection();choice.Reset(Snapshot((null,100,true),(Characteristic.Strength,200,true)),null);

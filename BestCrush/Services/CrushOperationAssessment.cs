@@ -50,7 +50,7 @@ internal static class CrushOperationAssessment
         }
 
         Dictionary<ulong, ForgemagingEffectDefinition>? effects = null;
-        if (lines.Any(line => line.ObservedItem is { EffectWire: not null } or { StatsComplete: true, Stats.Count: > 0 }) &&
+        if (lines.Any(line => line.FocusEffect is > 0 || line.ObservedItem is { EffectWire: not null } or { StatsComplete: true, Stats.Count: > 0 }) &&
             services.GetService<ActivityCatalogService>() is { } catalog)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -70,8 +70,12 @@ internal static class CrushOperationAssessment
             var roll = ResolveRoll(line, item, session, effects, history.StartedAtUtc);
             var comparison = Compare(line, item?.Level ?? session?.Level, roll,
                 session?.Attempts.Where(attempt => attempt.FromGame && attempt.AtUtc <= history.StartedAtUtc).ToArray() ?? [],
-                runeMarket, observations, resale, costs.GetValueOrDefault(line.EquipmentDofusDbId));
-            return row with { Comparison = comparison with { RecordedAcquisitionCost = paid } };
+                runeMarket, observations, resale, costs.GetValueOrDefault(line.EquipmentDofusDbId), effects);
+            return row with { Comparison = comparison with
+            {
+                RecordedAcquisitionCost = paid,
+                Crafted = acquisition is { Kind: EquipmentAcquisitionKind.Craft } && acquisition.RecordedAtUtc <= history.StartedAtUtc
+            } };
         }).ToArray();
         return history with { Equipments = assessed };
     }
@@ -90,9 +94,14 @@ internal static class CrushOperationAssessment
             :null;
         if (observed is not null && stats is not null && (workshopRoll is null || workshopAt is null || observed.ObservedAtUtc >= workshopAt))
         {
-            var native = equipment?.Characteristics.Select(line => line.Characteristic).ToHashSet() ?? [];
-            return stats.Select(stat => new ForgemagingLine { Characteristic = stat.Key, Current = stat.Value,
-                Minimum = native.Contains(stat.Key) ? 0 : null, Maximum = native.Contains(stat.Key) ? 0 : null }).ToArray();
+            var native = equipment?.Characteristics.GroupBy(l => l.Characteristic).ToDictionary(g => g.Key, g => g.First());
+            return stats.Select(stat =>
+            {
+                var bounds = native?.GetValueOrDefault(stat.Key);
+                return new ForgemagingLine { Characteristic = stat.Key, Current = stat.Value,
+                    Minimum = bounds is null ? null : Math.Min(bounds.From, bounds.To),
+                    Maximum = bounds is null ? null : Math.Max(bounds.From, bounds.To) };
+            }).ToArray();
         }
         // A more recent unreadable observation does not certify that the workshop's jet was still in use.
         return line.ObservedItem?.ObservedAtUtc > workshopAt ? null : workshopRoll;
@@ -101,30 +110,58 @@ internal static class CrushOperationAssessment
     internal static CrushEquipmentComparison Compare(NetworkCrushResultLine line, int? level, IReadOnlyList<ForgemagingLine>? roll,
         IReadOnlyList<ForgemagingAttempt> attempts, IReadOnlyList<ForgemagingRune> market,
         IReadOnlyDictionary<(long DofusDbId, int Quantity), MarketPriceObservation> observations,
-        MarketPriceService resale, long? craftCost)
+        MarketPriceService resale, long? craftCost,
+        IReadOnlyDictionary<ulong, ForgemagingEffectDefinition>? effects = null)
     {
-        var context = new ForgemagingCrushContext(line.CoefficientPercent, null) { ResalePrices = observations };
-        var comparison = level is { } itemLevel && roll is not null
-            ? ForgemagingCrushAssessment.CompareRolls(itemLevel, roll, roll, market, context, includeRuneQuantities: true) : null;
-        var expected = comparison is { IsComplete: true } ? comparison.Target : null;
+        var obtained = line.Runes.Where(r => r.Quantity > 0).GroupBy(rune => rune.DofusDbId)
+            .ToDictionary(g => g.Key, g => g.Sum(rune => rune.Quantity));
+        // A single rune type can also be the only surviving drop without a focus.
+        // Never substitute the most lucrative scenario for an unobserved action.
+        Characteristic? focus = null;
+        var evidence = CrushFocusEvidence.Unknown;
+        if (line.FocusEffect == 0) evidence = CrushFocusEvidence.Request;
+        else if (obtained.Count > 1) evidence = CrushFocusEvidence.MultipleRuneTypes;
+        else if (line.FocusEffect is > 0 and var effect &&
+            effects?.GetValueOrDefault(effect) is { Stat: { } selected, Sign: 1 } &&
+            (roll is null || CrushingFocusRules.IsAvailable(roll, selected)) &&
+            (obtained.Count == 0 || market.Any(r => r.Characteristic == selected && obtained.ContainsKey(r.Id))))
+        {
+            evidence = CrushFocusEvidence.Request;
+            focus = selected;
+        }
+
+        var initial = line.Initial;
+        ForgemagingCrushValue? expected = null;
+        if (level is { } itemLevel && roll is not null)
+        {
+            if (initial is null && line.PriorCoefficient is { } prior)
+            {
+                var before = ForgemagingCrushAssessment.EstimateRoll(itemLevel, roll, market,
+                    new(prior.CoefficientPercent, prior.ObservedAtUtc) { Source = prior.Source, ResalePrices = observations });
+                if (before.Best is { } best)
+                    initial = new(best.Value, prior.CoefficientPercent, prior.Source, best.Focus, Reconstructed: true);
+            }
+            if (evidence != CrushFocusEvidence.Unknown && line.CoefficientPercent > 0 && double.IsFinite(line.CoefficientPercent))
+            {
+                var actual = ForgemagingCrushAssessment.EstimateRoll(itemLevel, roll, market,
+                    new(line.CoefficientPercent, null) { ResalePrices = observations }, includeRuneQuantities: true);
+                expected = actual.Scenarios.FirstOrDefault(s => s.Focus == focus);
+            }
+        }
         var expectedQuantities = expected?.RuneQuantities ?? new Dictionary<long, double>();
-        var obtained = line.Runes.GroupBy(rune => rune.DofusDbId).ToDictionary(g => g.Key, g => g.Sum(rune => rune.Quantity));
         var obtainedPrices = obtained.Select(rune => resale.CalculateValue(rune.Key, rune.Value, observations)).ToArray();
         double? obtainedValue = obtainedPrices.All(price => price.HasValue)
             ? RuneSaleValuation.AfterListingTax(obtainedPrices.Sum(price => price!.Value.Value)) : null;
         var names = market.ToDictionary(rune => rune.Id, rune => rune.Name);
         var rows = obtained.Keys.Union(expectedQuantities.Keys).Select(id => new CrushRuneComparison(
             names.GetValueOrDefault(id, $"Rune #{id}"), expected is null ? null : expectedQuantities.GetValueOrDefault(id),
-            obtained.GetValueOrDefault(id))).OrderBy(rune => rune.Name).ToArray();
-        return new(expected?.Value, obtainedValue, expected?.Focus, attempts.Sum(a => a.RuneCount),
-            attempts.Sum(a => (a.Rune.UnitPrice ?? 0) * a.RuneCount),
-            attempts.Where(a => a.Rune.UnitPrice is null).Sum(a => a.RuneCount), craftCost, rows)
+            obtained.GetValueOrDefault(id)) { DofusDbId = id }).OrderBy(rune => rune.Name).ToArray();
+        var receipt = ForgemagingReceipt.FromAttempts(attempts);
+        return new(expected?.Value, obtainedValue, focus, receipt.Count, receipt.KnownCost,
+            receipt.Unpriced, craftCost, rows)
         {
-            FmBreakdown = attempts.GroupBy(a => (a.Rune.Id, a.Rune.Name, a.Outcome)).Select(group => new CrushFmRuneUse(
-                group.Key.Name, group.Key.Outcome, group.Sum(a => a.RuneCount),
-                group.Sum(a => (a.Rune.UnitPrice ?? 0) * a.RuneCount),
-                group.Where(a => a.Rune.UnitPrice is null).Sum(a => a.RuneCount)))
-                .OrderBy(rune => rune.Name).ThenBy(rune => rune.Outcome).ToArray()
+            Initial = initial, FocusEvidence = evidence,
+            FmBreakdown = receipt.Breakdown
         };
     }
 }

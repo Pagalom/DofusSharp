@@ -1,0 +1,85 @@
+@using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
+@using BestCrush.Components.Pages
+
+<section class="fm-advice @(Compact ? "compact" : null)" aria-label="Préparation au concassage">
+    <div class="fm-choice">
+        @if (!Compact) { <strong>Prochaine étape</strong> }
+        <label>Focus
+            <select value="@Selected" @onchange="ChangeChoice" aria-label="Focus de concassage">
+                <option value="auto">Auto@(Choice is null && Plan.Current is { } current ? " · " + FocusLabel(current.Focus) : "")</option>
+                <option value="none">Sans focus</option>
+                @foreach (var line in Session.Lines.Where(CrushingFocusRules.CanFocus))
+                {
+                    <option value="@line.Characteristic" disabled="@(line.Current is not > 0)">@ForgemagingWorkspace.StatName(line.Characteristic)</option>
+                }
+            </select>
+        </label>
+        @if (Plan.Notices.Count > 0)
+        {
+            <i class="bi bi-exclamation-triangle" title="@string.Join(" · ", Plan.Notices)" aria-label="Prix incomplets"></i>
+        }
+    </div>
+    <div class="fm-verdict" role="status">
+        @if (Plan.Next is { } step)
+        {
+            <span class="fm-best" title="@($"Coût de la rune · {Money(step.Rune.UnitPrice)}")">
+                <img src="@(step.Rune.IconId is > 0 ? $"img/runes/{step.Rune.IconId}.png" : "img/runes/unknown.svg")"
+                    alt="" width="24" height="24" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
+                <strong>@step.Rune.Name</strong>
+                <CrushMultiplier Level="Session.Level" Percent="Plan.CoefficientPercent" Source="Plan.Source"
+                                 Stat="step.Rune.Characteristic" Focus="step.OnCriticalSuccess.Focus" />
+            </span>
+            @if (step.OnCriticalSuccess.Focus != Plan.Current?.Focus)
+            {
+                <span>→ @FocusLabel(step.OnCriticalSuccess.Focus)</span>
+            }
+            <span class="chance" title="@($"Critique {step.Odds.Critical:N1} % · Neutre {step.Odds.Neutral:N1} % · Échec {step.Odds.Failure:N1} %")">@((100 * step.Odds.Success).ToString("0.#")) %</span>
+            <strong class="expected" title="@Risk(step)">≈ +@Money(step.EstimatedNetGain) / essai</strong>
+        }
+        else
+        {
+            <strong class="stop">@Verdict</strong>
+        }
+    </div>
+    @if (!Compact && Plan.Current is { } baseline)
+    {
+        <div class="fm-values">
+            <span>Brisage actuel <b>@Money(baseline.Value)</b></span>
+            @if (Plan.Next is { } next)
+            {
+                <span>Après succès critique <b>@Money(next.OnCriticalSuccess.Value)</b></span>
+                <span>Coût <b>@Money(next.Rune.UnitPrice)</b></span>
+                <span>@(next.CoveredBySink ? "Reliquat suffisant" : $"Perte hors critique estimée · {Money(next.EstimatedLossOnNonCritical)}")</span>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ForgemagingSession Session { get; set; } = null!;
+    [Parameter, EditorRequired] public CrushingPreparationPlan Plan { get; set; } = null!;
+    [Parameter] public CrushingFocusChoice? Choice { get; set; }
+    [Parameter] public EventCallback<CrushingFocusChoice?> ChoiceChanged { get; set; }
+    [Parameter] public bool Compact { get; set; }
+
+    private string Selected => Choice is null ? "auto" : Choice.Value.Stat?.ToString() ?? "none";
+    private static string FocusLabel(Characteristic? stat) => stat is { } s ? ForgemagingWorkspace.StatName(s) : "Sans focus";
+    private static string Money(double? amount) => amount is > 0 and < .005 ? "< 0,01 K" : amount is { } v ? $"{v:#,##0.##} K" : "—";
+    private string? Verdict => Plan.Status switch
+    {
+        PreparationStatus.Stop when Plan.Notices.Count > 0 => "Prix incomplets",
+        PreparationStatus.Stop => "FM suffisante",
+        _ => Plan.StopReason
+    };
+    private string Risk(CrushingPreparationStep step) =>
+        $"Gain net moyen estimé · rune déduite\n{(Session.Sink is null ? "Reliquat inconnu, estimé à 0" : step.CoveredBySink ? "Reliquat suffisant" : "Perte hors critique estimée · " + Money(step.EstimatedLossOnNonCritical))}";
+
+    private Task ChangeChoice(ChangeEventArgs args) => args.Value?.ToString() switch
+    {
+        "auto" => ChoiceChanged.InvokeAsync((CrushingFocusChoice?)null),
+        "none" => ChoiceChanged.InvokeAsync(new CrushingFocusChoice(null)),
+        var raw when Enum.TryParse<Characteristic>(raw, out var stat) => ChoiceChanged.InvokeAsync(new CrushingFocusChoice(stat)),
+        _ => Task.CompletedTask
+    };
+}

@@ -19,8 +19,19 @@ public sealed record ForgemagingCrushComparison(ForgemagingCrushValue? Current, 
 public sealed record CrushingRuneLine(Characteristic Stat, ForgemagingRune? Rune, double? StandardQuantity,
     double? StandardValue, double? FocusQuantity, double? FocusValue, double? UnitPrice);
 
+// A null choice means automatic selection. A choice with a null stat explicitly selects all runes.
+public readonly record struct CrushingFocusChoice(Characteristic? Stat)
+{
+    public double? ValueIn(CrushingRollEstimate estimate) => Stat is { } stat
+        ? estimate.Lines.FirstOrDefault(row => row.Stat == stat)?.FocusValue
+        : estimate.StandardTotal;
+}
+
 public sealed record CrushingRollEstimate(IReadOnlyList<CrushingRuneLine> Lines, double? StandardTotal,
-    ForgemagingCrushValue? Best, IReadOnlyList<string> Missing);
+    ForgemagingCrushValue? Best, IReadOnlyList<string> Missing)
+{
+    public IReadOnlyList<ForgemagingCrushValue> Scenarios { get; init; } = [];
+}
 
 /// <summary>Values two explicit rolls. Does not predict a path, a rune budget, or the probability of reaching the target.</summary>
 public static class ForgemagingCrushAssessment
@@ -51,13 +62,12 @@ public static class ForgemagingCrushAssessment
         if (level is < 1 or > 200) return new([], null, null, ["Niveau d’objet manquant ou invalide."]);
         if (lines is null || lines.Any(line => line.Current is null)) return new([], null, null, ["Jet incomplet."]);
 
-        var basicRunes = runes.Where(r => !r.Name.StartsWith("Rune Pa ", StringComparison.OrdinalIgnoreCase) &&
-                !r.Name.StartsWith("Rune Ra ", StringComparison.OrdinalIgnoreCase))
+        var basicRunes = runes.Where(r => CrushingFocusRules.IsFilterRune(r.Name))
             .GroupBy(r => r.Characteristic).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Id).First());
         var observations = context?.ResalePrices ?? new Dictionary<(long, int), MarketPriceObservation>();
         double? coefficient = CrushingCoefficient.Percent(context?.CoefficientPercent,context?.Source) / 100;
-        var weights = lines.ToDictionary(line => line.Characteristic, line => line.Current is > 0
-            ? CrushService.GetCrushWeight(line.Characteristic, line.Current.Value, level) : 0);
+        var weights = lines.ToDictionary(line => line.Characteristic, line => line.CrushingValue is > 0 and double value
+            ? CrushService.GetCrushWeight(line.Characteristic, value, level) : 0);
         double totalWeight = weights.Values.Sum();
         List<string> missing = [];
         List<CrushingRuneLine> rows = [];
@@ -72,9 +82,8 @@ public static class ForgemagingCrushAssessment
             var rune = basicRunes.GetValueOrDefault(stat);
             double weight = weights[stat], basicWeight = stat.GetBasicRuneWeight();
             double? quantity = weight / basicWeight * coefficient;
-            double? focusQuantity = line.IsNative && stat != Characteristic.Hunting && Math.Max(line.Minimum!.Value, line.Maximum!.Value) > 0 && weight > 0 ? (weight + (totalWeight - weight) / 2) / basicWeight * coefficient : null;
-            var reference = rune is null ? null : RuneMarketRanking.Reference(observations.Values.Where(quote => quote.DofusDbId == rune.Id));
-            double? unitPrice = reference is null ? null : (double)reference.Price / reference.Quantity;
+            double? focusQuantity = CrushingFocusRules.CanFocus(line) && weight > 0 ? (weight + (totalWeight - weight) / 2) / basicWeight * coefficient : null;
+            double? unitPrice = rune is null ? null : RuneMarketRanking.Quote(rune.Id, observations)?.UnitPrice;
             MarketValueResult? standardSale = quantity is > 0 && rune is not null
                 ? MarketPriceCalculator.CalculateValue(rune.Id, quantity.Value, observations) : null;
             MarketValueResult? focusSale = focusQuantity is > 0 && rune is not null
@@ -111,7 +120,7 @@ public static class ForgemagingCrushAssessment
                 PriceFreshness = standardObservations.Count > 0 ? DataFreshnessEvaluator.Worst(standardObservations) : null
             });
         }
-        var best = scenarios.OrderByDescending(option => option.Value).ThenBy(option => option.Focus).FirstOrDefault();
-        return new(rows, standardTotal, best, missing);
+        var ranked = scenarios.OrderByDescending(option => option.Value).ThenBy(option => option.Focus).ToArray();
+        return new(rows, standardTotal, ranked.FirstOrDefault(), missing) { Scenarios = ranked };
     }
 }

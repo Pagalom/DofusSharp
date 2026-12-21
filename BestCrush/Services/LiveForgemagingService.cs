@@ -10,9 +10,14 @@ public sealed record LiveForgemagingView(bool Enabled, string Status, Forgemagin
     IReadOnlyList<ForgemagingRune> Runes, bool IsLoading = false, ForgemagingCrushContext? Crushing = null)
 {
     public bool CanTrack { get; init; }
+    public string? Visit { get; init; }
+    public ForgemagingSession? LastSession { get; init; }
     public long Activation { get; init; }
     public string? StockKey { get; init; }
     public long? EquipmentIconId { get; init; }
+    public CrushingFocusChoice? CrushFocus { get; init; }
+    internal Lazy<CrushingPreparationPlan>? Advice { get; init; }
+    public CrushingPreparationPlan? Preparation => Advice?.Value;
 }
 
 /// <summary>Automatic passive workshop observer. OS/socket identities and instance UIDs stay in RAM.</summary>
@@ -40,9 +45,12 @@ public sealed class LiveForgemagingService : IDisposable
     private ulong _targetUid, _putUid;
     private ForgemagingWorkshopTracker? _tracker;
     private bool _isLoading;
-    private ForgemagingSession? _session;
+    private ForgemagingSession? _session, _lastSession;
+    private string? _lastVisit;
     private IReadOnlyList<ForgemagingRune> _runes = [];
     private ForgemagingCrushContext? _crushing;
+    private CrushingFocusChoice? _crushFocus;
+    private Lazy<CrushingPreparationPlan>? _advice;
     private long? _equipmentIconId;
     private Dictionary<ulong, ForgemagingEffectDefinition> _effects = [];
     public event Action? Changed;
@@ -71,11 +79,32 @@ public sealed class LiveForgemagingService : IDisposable
             string unavailable = _clients.SelectedClient?.HasCharacterTitle != true
                 ? "Connectez et ciblez un personnage pour le suivi en jeu."
                 : "Déposez un objet dans l’atelier de forgemagie sur le serveur du personnage pour activer le suivi en jeu.";
-            return new(active, active ? _status : unavailable,
-                current && _session is not null ? ForgemagingSessionStore.Copy(_session) : null, current ? _runes.ToArray() : [], current && _isLoading,
-                current ? _crushing : null)
+            var snapshot = current && _session is not null && _tracker is not null ? ForgemagingSessionStore.Copy(_session) : null;
+            bool tracking = snapshot is not null && _tracker is not null && !_isLoading;
+            if (tracking && _advice is null)
             {
-                CanTrack = current && _tracker is not null && _session is not null,
+                // One immutable input per live revision. Both UIs evaluate the
+                // same lazy result outside the network observer's lock.
+                var input = new ForgemagingSession
+                {
+                    Level = snapshot!.Level, Budget = snapshot.Budget, Sink = snapshot.Sink,
+                    Lines = snapshot.Lines.Select(line => line.Copy()).ToList(), Attempts = snapshot.Attempts
+                };
+                var runes = _runes;
+                var context = _crushing;
+                if (_crushFocus?.Stat is { } stat && !CrushingFocusRules.IsAvailable(input.Lines, stat))
+                    _crushFocus = null;
+                var focus = _crushFocus;
+                _advice = new(() => CrushingPreparationPlanner.Plan(input, runes, context, focus));
+            }
+            return new(active, active ? _status : unavailable,
+                snapshot, current ? _runes.ToArray() : [], current && _isLoading, current ? _crushing : null)
+            {
+                CanTrack = tracking,
+                LastSession = current && !tracking && !_isLoading ? _lastSession : null,
+                Visit = current ? _tracker?.Visit ?? _lastVisit : null,
+                CrushFocus = tracking ? _crushFocus : null,
+                Advice = tracking ? _advice : null,
                 Activation = _activation,
                 EquipmentIconId = current ? _equipmentIconId : null,
                 StockKey = current && _session is not null && _targetUid > 0
@@ -94,6 +123,20 @@ public sealed class LiveForgemagingService : IDisposable
         }
         Changed?.Invoke();
     }
+    public void ChooseCrushingFocus(string? recording, CrushingFocusChoice? choice)
+    {
+        lock (_sync)
+        {
+            if (_session is null || string.IsNullOrEmpty(recording) || recording != _session.GameRecordingId ||
+                _tracker is null || _isLoading || _crushFocus == choice || _window != _clients.SelectedClient?.Key ||
+                _flowLease is not { } lease || !_servers.IsCaptureLeaseActive(lease)) return;
+            if (choice?.Stat is { } stat && !CrushingFocusRules.IsAvailable(_session.Lines, stat)) return;
+            _crushFocus = choice;
+            _advice = null;
+        }
+        Changed?.Invoke();
+    }
+
     public void Stop()
     {
         lock (_sync) { _generation++; _window = null; ResetFlow(); }
@@ -107,7 +150,20 @@ public sealed class LiveForgemagingService : IDisposable
     private void ResetFlow()
     {
         _epoch = -1; _connection = 0; _targetUid = _putUid = 0; _flowLease = null; _syntheticReplay = false;
-        _session = null; _runes = []; _crushing = null; _tracker = null; _isLoading = false;
+        _crushFocus = null; _advice = null;
+        _lastSession = null; _lastVisit = null; _session = null; _runes = []; _crushing = null; _tracker = null; _isLoading = false;
+    }
+    private void PauseWorkshop()
+    {
+        if (_tracker is not null && _session is not null)
+        {
+            _lastSession = ForgemagingSessionStore.Copy(_session);
+            _lastVisit = _tracker.Visit;
+        }
+        _tracker = null;
+        _putUid = 0;
+        _isLoading = false;
+        _advice = null;
     }
     private void InvalidateJet()
     {
@@ -175,6 +231,28 @@ public sealed class LiveForgemagingService : IDisposable
         lock (_sync) { if (generation != _generation || !Valid(message)) return; }
         await ForgemagingWireDiagnostics.WriteIfEnabledAsync(message, token);
         ForgemagingWireItem? load = null;
+        var description = message.Direction == "S→C" && message.Key == "kch"
+            ? LiveForgemagingProtocol.WorkshopItem(message.Body) : null;
+        bool isEquipment = false;
+        ForgemagingRune? special = null;
+        if (description is { Item: var candidate })
+        {
+            bool isSlot, check;
+            lock (_sync)
+            {
+                isSlot = _tracker?.IsRequestedSlot(candidate.Uid) == true;
+                check = (isSlot || candidate.Uid == _putUid && candidate.Quantity == 1) &&
+                    !_runes.Any(r => r.Id == candidate.ItemId);
+            }
+            if (check)
+            {
+                using var scope = _scopes.CreateScope();
+                var data = scope.ServiceProvider.GetRequiredService<ForgemagingDataService>();
+                isEquipment = candidate.Quantity == 1 && await data.IsWorkshopEquipmentAsync(candidate.ItemId, token);
+                if (!isEquipment && isSlot)
+                    special = await ReadConsumableAsync(data, candidate.ItemId, message.CaptureLease!.Value.ServerName, token);
+            }
+        }
         bool save;
         lock (_sync)
         {
@@ -189,7 +267,7 @@ public sealed class LiveForgemagingService : IDisposable
                     var fields = LiveForgemagingProtocol.Fields(message.Body);
                     _putUid = LiveForgemagingProtocol.Scalar(fields, 1) ?? 0;
                     if (_putUid == _targetUid && LiveForgemagingProtocol.Scalar(fields, 3) is { } rawQuantity && unchecked((long)rawQuantity) < 0)
-                    { InvalidateJet(); _status = "Objet retiré de l’atelier. Déposez un objet pour reprendre le suivi."; }
+                    { PauseWorkshop(); _status = "Objet retiré de l’atelier."; }
                     if (_putUid > 0 && LiveForgemagingProtocol.Scalar(fields, 13) == _putUid)
                         ApplyTrackingUpdate(_tracker?.Observe(message.Direction, message.Key, message.Body, message.ObservedAtUtc));
                 }
@@ -198,14 +276,17 @@ public sealed class LiveForgemagingService : IDisposable
             else if (message.Direction == "S→C")
             {
                 if (message.Key == "kbr")
-                { _tracker = null; _putUid = 0; _isLoading = false; _status = "Atelier fermé. Les résultats enregistrés sont conservés."; }
-                else if (message.Key == "kch" && LiveForgemagingProtocol.WorkshopItem(message.Body) is { } observed)
+                { PauseWorkshop(); _status = "Atelier fermé."; }
+                else if (description is { } observed)
                 {
                     if (_runes.Any(r => r.Id == observed.Item.ItemId))
                     { ApplyTrackingUpdate(_tracker?.Observe(message.Direction, message.Key, message.Body, message.ObservedAtUtc)); }
-                    else if (observed.Item.Uid == _putUid && observed.Item.Quantity == 1)
+                    else if (special is not null) _tracker?.SetSpecial(observed.Item.Uid, special);
+                    else if (isEquipment && observed.Item.Uid == _putUid && observed.Item.Quantity == 1)
                     {
-                        if (_targetUid != observed.Item.Uid) _session = null;
+                        _putUid = 0;
+                        _lastSession = null; _lastVisit = null;
+                        if (_targetUid != observed.Item.Uid) { _session = null; _crushFocus = null; }
                         _targetUid = observed.Item.Uid; _tracker = null;
                         load = observed.Item; _isLoading = true;
                         _status = "Chargement du jet et des prix de runes…";
@@ -242,15 +323,37 @@ public sealed class LiveForgemagingService : IDisposable
                     ApplyValues(_session, values);
                     _session.LastObservedRollAtUtc = message.ObservedAtUtc;
                     _session.Sink = LiveForgemagingProtocol.WorkshopItem(message.Body)!.Value.Sink;
+                    _advice = null;
                     _tracker = new(_session, load, _runes, Map); _isLoading = false; _activation++;
                     save = true;
-                    _status = "Suivi actif : passez vos runes dans Dofus, les résultats sont enregistrés automatiquement.";
+                    _status = string.Empty;
                 }
             }
             Changed?.Invoke();
         }
         if (save) await SaveAsync(generation);
     }
+    private async Task<ForgemagingRune> ReadConsumableAsync(ForgemagingDataService data, long id, string server, CancellationToken token)
+    {
+        var rune = new ForgemagingRune(id, $"Rune #{id}", default, 0, null) { IsSpecial = true };
+        try
+        {
+            rune = await data.WorkshopConsumableAsync(id, server, token);
+            if (rune.Name == $"Rune #{id}")
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(1));
+                var item = (await _catalog.GetItemsAsync([id], timeout.Token)).FirstOrDefault(i => i.Id == id);
+                if (item is not null) rune = rune with { Name = item.Name, IconId = item.IconId };
+            }
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            _logger.LogDebug(ex, "Special rune metadata unavailable for {ItemId}", id);
+        }
+        return rune;
+    }
+
     private void ApplyTrackingUpdate(ForgemagingTrackingUpdate? update)
     {
         if (update == ForgemagingTrackingUpdate.Gap)
@@ -260,6 +363,7 @@ public sealed class LiveForgemagingService : IDisposable
         }
         else if (update == ForgemagingTrackingUpdate.Recorded && _session?.Attempts.LastOrDefault() is { } attempt)
         {
+            _advice = null;
             _session.LastObservedRollAtUtc = attempt.AtUtc;
             string result = attempt.Outcome switch { ForgemagingOutcome.Critical => "succès critique", ForgemagingOutcome.Neutral => "succès neutre",
                 ForgemagingOutcome.Failure => "échec", _ => "résultat à confirmer" };
@@ -283,6 +387,7 @@ public sealed class LiveForgemagingService : IDisposable
                 _isLoading || _tracker is null || _flowLease is not { } lease || !_servers.IsCaptureLeaseActive(lease) ||
                 !_runes.Any(rune=>rune.Characteristic==stat) || _session.Lines.Any(line=>line.Characteristic==stat))return;
             _session.Lines.Add(new(){Characteristic=stat,Current=0,Target=0});
+            _advice = null;
             generation=_generation;
         }
         await SaveAsync(generation);
@@ -296,6 +401,7 @@ public sealed class LiveForgemagingService : IDisposable
             if (_session is null || string.IsNullOrWhiteSpace(recording) || _session.GameRecordingId != recording ||
                 _isLoading || _tracker is null || _flowLease is not { } lease || !_servers.IsCaptureLeaseActive(lease) ||
                 !ForgemagingSessionActions.RemoveGoalLine(_session, stat)) return;
+            _advice = null;
             generation = _generation;
         }
         await SaveAsync(generation);
@@ -307,14 +413,16 @@ public sealed class LiveForgemagingService : IDisposable
         long generation;
         lock (_sync)
         {
-            if (_session is null || _session.GameRecordingId != edited.GameRecordingId) return;
+            if (_tracker is null || _session is null || _session.GameRecordingId != edited.GameRecordingId) return;
             foreach (var goal in edited.Lines)
             {
                 if (_session.Lines.FirstOrDefault(l => l.Characteristic == goal.Characteristic) is { } line) line.Target = goal.Target;
                 else _session.Lines.Add(new() { Characteristic = goal.Characteristic, Current = 0, Target = goal.Target });
             }
             _session.Budget = edited.Budget; generation = _generation;
+            _advice = null;
         }
+        Changed?.Invoke();
         await SaveAsync(generation);
     }
     private void RunePricesChanged(object? sender, MarketDataChangedEventArgs change)
@@ -373,6 +481,7 @@ public sealed class LiveForgemagingService : IDisposable
             if (generation != _generation || _session?.GameRecordingId != recording) return;
             _runes = data.Runes;
             _crushing = data.Crushing;
+            _advice = null;
             _tracker?.RefreshRunes(_runes);
         }
         Changed?.Invoke();

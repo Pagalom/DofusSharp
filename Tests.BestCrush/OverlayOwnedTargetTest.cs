@@ -100,12 +100,18 @@ public sealed class OverlayOwnedTargetTest
             await data.FocusTooltipAsync(item);
             var actual=data.Profitability!;
             Assert.Equal("Jet réel",actual.RollLabel);Assert.Equal(897,actual.Purchase);
+            Assert.Equal(899,actual.MarketPurchase);
             Assert.True(data.CanChooseInventoryRoll);
             Assert.Null(data.Error);var quantity=actual.Scenario(null)!.Runes.Values.Sum();
             await data.FocusAsync(item);
             Assert.Equal("Jet moyen",data.Profitability!.RollLabel);Assert.Equal(899,data.Profitability.Purchase);
             Assert.True(data.CanChooseInventoryRoll);
             Assert.True(quantity>data.Profitability.Scenario(null)!.Runes.Values.Sum());
+            var marketFocus=data.Profitability.FocusId;
+            await data.FocusAcquisitionAsync(new(100,101,new(EquipmentAcquisitionKind.Purchase,897,at)),
+                servers.GetWindowCaptureLease(window)!.Value);
+            Assert.Equal(marketFocus,data.Profitability!.FocusId);
+            Assert.Equal(899,data.Profitability.Purchase);
             Observe((101,18),(102,3));
             await data.FocusTooltipAsync(item);
             Assert.Equal("Jet réel indisponible",data.Profitability!.RollLabel);

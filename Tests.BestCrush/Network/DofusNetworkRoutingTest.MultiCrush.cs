@@ -75,6 +75,31 @@ public sealed partial class DofusNetworkRoutingTest
     }
 
     [Theory]
+    [InlineData(125, 1, 125)]
+    [InlineData(0, 1, 0)]
+    [InlineData(125, 11, -1)]
+    public async Task CrushRequestIsConsumedOnceForItsOwnConnection(int effect, int delay, int expected)
+    {
+        await using var harness = await RoutingHarness.CreateAsync();
+        var window = new DofusClientWindowKey(500, 600);
+        await harness.Service.ReplayMessageAsync("S→C", "iqx", StockUpdate("iqx", (8001, 42), (8002, 43)),
+            ObservedAt, candidateWindow: window);
+        byte[] request = effect == 0 ? Message(Unsigned(1,1), Unsigned(2,1))
+            : Message(Unsigned(1,1), Unsigned(2,1), Unsigned(3,(ulong)effect));
+        await harness.Service.ReplayMessageAsync("C→S", "cspq", request, ObservedAt,
+            rawProtocolInput: true, candidateWindow: window);
+        await harness.Service.ReplayMessageAsync("C→S", "cspq", Message(Unsigned(1,1),Unsigned(2,1),Unsigned(3,115)),
+            ObservedAt, connectionId: 99, rawProtocolInput: true, candidateWindow: window);
+        foreach (ulong uid in new ulong[] { 8001, 8002 })
+            await harness.Service.ReplayMessageAsync("S→C", "kag",
+                CurrentCrush(CurrentCrushRow(uid, 1.5f, CurrentCrushRune(100, 2))),
+                ObservedAt.AddSeconds(delay), candidateWindow: window);
+        Assert.Equal(2, harness.Crushes.Count);
+        Assert.Equal(expected < 0 ? (ulong?)null : (ulong)expected, harness.Crushes[0].Lines.Single().FocusEffect);
+        Assert.Null(harness.Crushes[1].Lines.Single().FocusEffect);
+    }
+
+    [Theory]
     [InlineData("iqx")]
     [InlineData("iqy")]
     public async Task IdenticalEquipmentsKeepBothInstanceCoefficientsAndTheLastOneBecomesEffective(string stockKey)
@@ -91,6 +116,7 @@ public sealed partial class DofusNetworkRoutingTest
 
         var lines = Assert.Single(harness.Crushes).Lines;
         lines.Should().HaveCount(2);
+        Assert.All(lines, line => Assert.Equal(CoefficientSource.Unknown, line.PriorCoefficient!.Source));
         AssertCrushedLine(lines[0], 42, 8002, 150, 2);
         AssertCrushedLine(lines[1], 42, 8001, 125, 3);
         (await harness.ReadCoefficientsAsync(42)).Select(row => row.CoefficientPercent)

@@ -30,7 +30,17 @@ Le choix normale/Pa/Ra évite d’abord un over non nécessaire lorsqu’une var
 
 Le budget borne les recommandations chiffrées et signale l’arrêt lorsqu’il est atteint. Si des coûts passés manquent, le reste exact demeure inconnu. Un résultat réellement effectué reste enregistrable même si son coût final dépasse le budget de préparation. Les simulations de probabilité globale et de coût moyen d’atteinte du jet sont différées, conformément à la priorité utilisateur.
 
-### Préparation au concassage (comparaison de deux jets)
+### Préparer un concassage
+
+La page et l’overlay FM partagent un conseil par jet observé. En automatique, la référence B est la meilleure valeur chiffrée du concassage immédiat. Comme dans Rentabilité et Concassage, le sans focus et chaque focus sur une ligne native positive sont comparés, même avec des exos. Un over reste ciblable. Chasse et les exos apportent du poids sans être ciblables. Un choix manuel, y compris « Sans focus », limite les calculs à ce mode tant qu’il reste disponible pour cet exemplaire.
+
+Soit G la hausse de valeur du brisage en cas de succès critique, taxe de mise en vente de 2 % déduite. La caractéristique ciblée contribue à 100 % de son poids, les autres à 50 %. Sans focus, chaque ligne alimente sa propre rune. Le coefficient de repli [100 %] est signalé si le relevé manque.
+
+La perte L hors succès critique est une estimation. Le modèle expose d’abord les overs et exos existants, puis consomme le reliquat disponible et enfin expose le jet natif. La valeur perdue dans chaque groupe est proportionnelle à la fraction de poids exposée. Un reliquat inconnu est traité comme nul. Le jeu peut retirer des lignes entières et le modèle ne prédit pas lesquelles.
+
+Pour chaque couple rune et mode, V désigne la valeur du jet actuel dans ce mode. Avec les probabilités exprimées entre 0 et 1, le gain moyen par essai vaut `V − B + SC × G + SN × (G − L) − EC × L − prix de la rune`. Le conseil retient le plus grand gain strictement positif compatible avec le budget restant. Un prix manquant exclut la tentative de la comparaison. L’arrêt porte sur le prochain essai chiffrable. Le calcul est renouvelé après le résultat réel, sans supposer de séquence de réussites.
+
+### Historique initial de la comparaison de deux jets (novembre 2026)
 
 Le mode « Préparer un concassage » compare le jet actuel aux valeurs exactes du champ objectif, en gardant le même coefficient et la décote des paramètres. Il évalue sans focus et les focus natifs positifs chiffrables, avec la formule commune de CrushService. Une ligne lourde sacrifiée perd sa contribution ; le puits n’est jamais ajouté au rendement. La marge disponible pour financer la FM est la différence des deux meilleures valeurs chiffrées, uniquement lorsque les prix et le coefficient nécessaires sont complets. Une marge négative indique que le jet demandé n’améliore pas la valeur de concassage.
 

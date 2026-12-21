@@ -6,9 +6,10 @@ namespace BestCrush.Domain.Services;
 public class MarketPriceService(BestCrushDbContext context,
     IDataPriorityProvider dataPriorityProvider, MarketPriceReadCache? readCache = null)
 {
-    private static readonly TimeSpan
-        IdenticalPriceConfirmationInterval =
-            MarketPriceReliability.ComparisonWindow;
+    // A rescan of an aging rune at the same price must reset its freshness.
+    // Keep outlier comparison and the other item types on their existing window.
+    private static TimeSpan ConfirmationInterval(MarketObjectType type) =>
+        type == MarketObjectType.Rune ? DataFreshnessEvaluator.PriceFreshFor : MarketPriceReliability.ComparisonWindow;
 
     public async Task<MarketPriceObservation> AddObservationAsync(
         MarketObjectType objectType,
@@ -55,7 +56,7 @@ public class MarketPriceService(BestCrushDbContext context,
             !latest.IsCleared &&
             latest.Price == price &&
             observedAtUtc - latest.ObservedAtUtc <
-                IdenticalPriceConfirmationInterval)
+                ConfirmationInterval(objectType))
         {
             return latest;
         }
@@ -115,7 +116,7 @@ public class MarketPriceService(BestCrushDbContext context,
 
             reportedLots.Add(quantity);
             if (price is not null && automatic is { IsCleared: false } &&
-                automatic.Price == price && now - automatic.ObservedAtUtc < IdenticalPriceConfirmationInterval)
+                automatic.Price == price && now - automatic.ObservedAtUtc < ConfirmationInterval(objectType))
                 continue;
 
             context.MarketPriceObservations.Add(new MarketPriceObservation
@@ -285,6 +286,11 @@ public class MarketPriceService(BestCrushDbContext context,
             .FirstOrDefault(quote => quote.Quantity == quantity);
     }
 
+    public Task<IReadOnlyDictionary<(long DofusDbId, int Quantity), MarketPriceObservation>>
+        GetRunePricesAsync(string serverName, CancellationToken token = default, bool gameOnly = false) =>
+        GetLatestObservationsForServerAsync(MarketObjectType.Rune, serverName, token, excludeUnavailableLots: true,
+            source: gameOnly ? MarketPriceSource.InGameAutomatic : null);
+
     public async Task<IReadOnlyDictionary<(long DofusDbId, int Quantity), MarketPriceObservation>>
         GetLatestObservationsForServerAsync(
             MarketObjectType objectType,
@@ -296,6 +302,7 @@ public class MarketPriceService(BestCrushDbContext context,
         var rows = readCache is null ? await ReadEffectiveAsync(null) : await readCache.ReadAsync(
             new(serverName.ToUpperInvariant(),objectType,dataPriorityProvider.Priority,dataPriorityProvider.CustomDefault,false,excludeUnavailableLots,source),
             ReadEffectiveAsync,cancellationToken);
+        if (objectType == MarketObjectType.Rune) return RunePriceBook.For(rows);
         return rows.ToDictionary(quote=>(quote.DofusDbId,quote.Quantity));
 
         async Task<IReadOnlyList<MarketPriceObservation>> ReadEffectiveAsync(long[]? ids)
@@ -305,6 +312,13 @@ public class MarketPriceService(BestCrushDbContext context,
             var choices=await DataSourceResolution.ReadAsync(context,dataPriorityProvider,serverName,objectType,token:cancellationToken);
             return ResolveCurrentObservations(observations,choices,excludeUnavailableLots).ToArray();
         }
+    }
+
+    internal async Task<IReadOnlyDictionary<(long, int), MarketPriceObservation>> ResolveItemAsync(
+        MarketObjectType type, string server, IReadOnlyList<MarketPriceObservation> rows, CancellationToken token)
+    {
+        var choices = await DataSourceResolution.ReadAsync(context, dataPriorityProvider, server, type, token: token);
+        return ResolveLoadedObservations(type, rows, choices);
     }
 
     /// <summary>Resolves already loaded, single-server rows using the same source and reliability rules as normal reads.</summary>

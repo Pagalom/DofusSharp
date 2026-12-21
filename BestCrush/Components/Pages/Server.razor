@@ -279,7 +279,7 @@
                         @foreach (ItemCrushResult item in pageRows)
                         {
                             <div class="p-0" @key="item.Equipment.DofusDbId">
-                                <CrushingResultCard Equipment="item.Equipment" ServerName="@ServerName"
+                                <CrushingResultCard Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item.Equipment" ServerName="@ServerName"
                                                     InitiallyExpanded="@(StockItemId == item.Equipment.DofusDbId)" Focus="() => FocusInOverlay(item.Equipment)"
                                                     RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost" Coefficient="item.Coefficient"
                                                     GainLabel="@(UseStockCalculation ? "Gain après achats" : "Gain estimé")">
@@ -307,7 +307,7 @@
                         @foreach (ItemCrushResult item in pageRows)
                         {
                             <div class="p-0" @key="item.Equipment.DofusDbId">
-                                <CrushingResultCard Equipment="item.Equipment" ServerName="@ServerName"
+                                <CrushingResultCard Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item.Equipment" ServerName="@ServerName"
                                                     InitiallyExpanded="@(StockItemId == item.Equipment.DofusDbId)" Focus="() => FocusInOverlay(item.Equipment)"
                                                     RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost" Coefficient="item.Coefficient"
                                                     GainLabel="@(UseStockCalculation ? "Gain après achats" : "Gain estimé")">
@@ -353,7 +353,7 @@
                     @foreach (Equipment item in pageRows)
                     {
                         <div @key="item.DofusDbId">
-                            <CrushingResultCard Equipment="item" ServerName="@ServerName"
+                            <CrushingResultCard Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item" ServerName="@ServerName"
                                                 InitiallyExpanded="@(StockItemId == item.DofusDbId)" Focus="() => FocusInOverlay(item)"
                                                 Purchase="@_baseCalculations.GetValueOrDefault(item.DofusDbId)?.EquipmentCost"
                                                 Coefficient="@_coefficients.GetValueOrDefault(item.DofusDbId)"
@@ -537,6 +537,9 @@
         }
         _lastStocksQuery = UseStocksFromQuery;
         _lastStockItemId = StockItemId;
+        // The owned list loads this exact copy. A second catalogue search would
+        // overwrite the shared overlay results with a single item.
+        if (OwnedFromQuery && StockItemId.HasValue) return;
         // Links from Opportunities open the existing filtered screen, never a second menu.
         if (((itemChanged || serverChanged) && StockItemId is not null) || (itemChanged && _allItems is not null))
             await Search(false);
@@ -853,7 +856,7 @@
             var loaded = await Task.Run(async () =>
             {
                 var all = await itemsService.GetEquipmentsAsync();
-                var market = await profitabilityService.LoadContextAsync(analysisServer, gameRunePricesOnly: true);
+                var market = await profitabilityService.LoadContextAsync(analysisServer);
                 return (Items: all, Market: market);
             });
             if (!IsCurrent()) return;

@@ -226,8 +226,22 @@
 </CascadingValue>
 
 @code {
-    private void OpenOverlayModule(string slug) => _ = InvokeAsync(() => {
-        NavigationManager.NavigateTo("/modules/" + Uri.EscapeDataString(slug));
+    private void OpenOverlayModule(string slug, ProfitabilityOverlaySnapshot? item) => _ = InvokeAsync(async () =>
+    {
+        if (slug != "concassage")
+        {
+            NavigationManager.NavigateTo(KnownRoutes.Module(Uri.EscapeDataString(slug)));
+            return;
+        }
+
+        if (_workspace.DataOpen) await CloseDataAsync();
+        var url = KnownRoutes.AfterInitialization(_currentServer);
+        if (item is { WasCrushed: false, InstanceKey: { Length: > 0 } key } &&
+            string.Equals(item.Server, _currentServer?.Name, StringComparison.OrdinalIgnoreCase))
+            url = KnownRoutes.OwnedCrushing(item.Server, item.Item.DofusDbId, key);
+
+        if (NavigationManager.ToAbsoluteUri(url).AbsoluteUri != NavigationManager.Uri)
+            NavigationManager.NavigateTo(url);
     });
     private readonly WorkspaceNavigation _workspace = new();
     private bool _dataVisited;

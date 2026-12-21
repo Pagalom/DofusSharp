@@ -1,10 +1,12 @@
 using BestCrush.Domain.Models;
+using BestCrush.Domain.Services;
 
 namespace BestCrush.Services;
 
 public sealed record ItemEconomicGraphRequest(string ServerName, MarketObjectType ObjectType,
     long ItemId, string Name, bool Crushing = false)
 {
+    public CrushingFocusChoice? Choice { get; init; }
     public IReadOnlyList<ForgemagingLine>? Roll { get; init; }
     public IReadOnlyList<CraftRecipeIngredient>? Recipe { get; init; }
 }

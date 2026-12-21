@@ -91,6 +91,7 @@ else
 }
 @if (Item.Attempts.Count > 0)
 {
+    <details class="mb-2"><summary>Ticket FM</summary><FmReceiptView Receipt="Item.Receipt" /></details>
     <details class="mt-2">
         <summary>Historique des runes · @Item.RuneCount</summary>
         <PagedDataTable TItem="ForgemagingAttempt" Items="Item.Attempts.Reverse()" PageSize="15">
@@ -112,6 +113,7 @@ else
                                                 <img src="@RuneImage(icon)" alt="" width="26" height="26" loading="lazy" @onerror="() => _missingRuneIcons.Add(icon)" />
                                                 @if (attempt.RuneCount > 1) { <small>×@attempt.RuneCount</small> }
                                             </CopyTextButton>
+                                        @if (attempt.Signature is { } signature) { <small>+ @signature.Name</small> }
                                         </span>
                                     </td>
                                     <td>
@@ -128,7 +130,7 @@ else
                                             </ul>
                                         }
                                     </td>
-                                    <td>@Money(attempt.Rune.UnitPrice * attempt.RuneCount)</td>
+                                    <td>@Money(attempt.Cost)</td>
                                 </tr>
                             }
                         </tbody>
@@ -137,10 +139,6 @@ else
             </RowContent>
         </PagedDataTable>
     </details>
-}
-else if (!IsCrushing)
-{
-    <p class="small text-secondary mb-0">Déposez l’objet à l’atelier pour suivre les prochaines runes.</p>
 }
 
 @code {

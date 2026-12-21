@@ -32,6 +32,21 @@ public sealed partial class OverlayWorkspaceService
             (itemId is null || choice.Item.Equipment.DofusDbId == itemId)).ToArray();
     }
 
+    internal CrushInitialEstimate? QuoteBeforeCrush(NetworkCaptureLease lease, DofusClientWindowKey? window,
+        ItemDetailObservation item)
+    {
+        // Never reuse an average roll, another copy of the same item or a previous result.
+        if (window is null || TargetWindow != window || _wasCrushed || !servers.IsCaptureLeaseActive(lease) ||
+            Profitability is not { WasCrushed: false } value || value.Server != lease.ServerName ||
+            value.FocusId != _selectionFocusId || value.FocusId != _focusId ||
+            value.Item.DofusDbId != (long)item.ItemId || item.ItemUid == 0 ||
+            _instanceIdentity != ForgemagedEquipmentStock.InstanceKey(lease.ServerName, (long)item.ItemId, item.ItemUid) ||
+            value.Scenario(Selection.Focus) is not { } scenario || !ProfitabilityOverlaySnapshot.FullyPriced(scenario))
+            return null;
+        return new(scenario.AdjustedRuneValue, scenario.Coefficient.CoefficientPercent,
+            scenario.Coefficient.Source, scenario.FocusedCharacteristic);
+    }
+
     internal void ObserveCrushedEquipment(IReadOnlyList<NetworkCrushResultLine> lines, NetworkCaptureLease lease,
         DofusClientWindowKey? verifiedWindow)
     {

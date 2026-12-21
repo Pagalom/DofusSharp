@@ -23,6 +23,26 @@ public sealed class ForgemagingDataService(BestCrushDbContext context, MarketPri
 {
     private static readonly EquipmentType[] ExcludedTypes = [EquipmentType.Pet, EquipmentType.Petsmount, EquipmentType.Mount, EquipmentType.Trophy];
 
+    public Task<bool> IsWorkshopEquipmentAsync(long id, CancellationToken token) =>
+        context.Equipments.AnyAsync(e => e.DofusDbId == id && !Enumerable.Contains(ExcludedTypes, e.Type), token);
+
+    public async Task<ForgemagingRune> WorkshopConsumableAsync(long id, string server, CancellationToken token)
+    {
+        var local = await context.Resources.AsNoTracking().FirstOrDefaultAsync(r => r.DofusDbId == id, token);
+        double? price = RuneMarketRanking.Quote(id, await prices.GetRunePricesAsync(server, token))?.UnitPrice;
+        if (price is null)
+        {
+            var rows = await context.MarketPriceObservations.AsNoTracking().Where(p => p.DofusDbId == id &&
+                p.ServerName == server && p.ObjectType == MarketObjectType.Resource)
+                .OrderByDescending(p => p.ObservedAtUtc).ToArrayAsync(token);
+            if (rows.Length > 0) price = RuneMarketRanking.Quote(id,
+                await prices.ResolveItemAsync(MarketObjectType.Resource, server, rows, token))?.UnitPrice;
+        }
+        // This item belongs only to the workshop, never to the list of focusable runes.
+        return new(id, local?.Name ?? $"Rune #{id}", default, 0, price)
+            { IconId = local?.DofusDbIconId, IsSpecial = true };
+    }
+
     public Task<Dictionary<long, long>> GetRuneIconIdsAsync(long[] runeIds, CancellationToken token) =>
         context.Runes.AsNoTracking().Where(rune => runeIds.Contains(rune.DofusDbId) && rune.DofusDbIconId > 0)
             .ToDictionaryAsync(rune => rune.DofusDbId, rune => rune.DofusDbIconId!.Value, token);
@@ -72,13 +92,9 @@ public sealed class ForgemagingDataService(BestCrushDbContext context, MarketPri
     public async Task<ForgemagingRuneMarket> GetRuneMarketAsync(string server, CancellationToken token, bool gameOnly = false)
     {
         var runes = await context.Runes.AsNoTracking().OrderBy(r => r.Name).ToArrayAsync(token);
-        var observations = await prices.GetLatestObservationsForServerAsync(MarketObjectType.Rune, server, token,
-            excludeUnavailableLots: true, source: gameOnly ? MarketPriceSource.InGameAutomatic : null);
-        var quotes = observations.Values.GroupBy(quote => quote.DofusDbId)
-            .ToDictionary(group => group.Key, group => MarketPriceService.CheapestUnitQuote(group));
+        var observations = await prices.GetRunePricesAsync(server, token, gameOnly);
         return new(runes.Select(rune => new ForgemagingRune(rune.DofusDbId, rune.Name, rune.Characteristic,
-            RuneGain(rune.Name, rune.Characteristic), quotes.GetValueOrDefault(rune.DofusDbId) is { } quote
-                ? (double)quote.Price / quote.Quantity : null) { IconId = rune.DofusDbIconId }).ToArray(), observations);
+            RuneGain(rune.Name, rune.Characteristic), RuneMarketRanking.Quote(rune.DofusDbId, observations)?.UnitPrice) { IconId = rune.DofusDbIconId }).ToArray(), observations);
     }
 
     public async Task<CrushingItemMarket> GetCrushingItemMarketAsync(long id, string server, CancellationToken token)

@@ -276,9 +276,7 @@
 
         IReadOnlyDictionary<(long DofusDbId, int Quantity), MarketPriceObservation>
             observations =
-                await marketPriceService.GetLatestObservationsForServerAsync(
-                    MarketObjectType.Rune,
-                    loadedFromServer, cancellationToken);
+                await marketPriceService.GetRunePricesAsync(loadedFromServer, cancellationToken);
         IReadOnlyDictionary<
         (
             long DofusDbId,

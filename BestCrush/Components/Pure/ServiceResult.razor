@@ -12,7 +12,7 @@
         <i class="bi @(_expanded ? "bi-chevron-up" : "bi-chevron-down") service-result-chevron" aria-hidden="true"></i>
         <span class="visually-hidden">@(_expanded ? "Masquer le détail" : "Voir le détail")</span>
     </summary>
-    @if (_expanded)
+    @if (_expanded || KeepDetail)
     {
         <div class="service-result-detail">@ChildContent
             <button type="button" class="btn btn-outline-secondary btn-sm mt-3" @onclick="Toggle"><i class="bi bi-chevron-up me-1" aria-hidden="true"></i>Fermer le détail</button>
@@ -24,6 +24,7 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback Focus { get; set; }
     [Parameter] public string? FocusItemName { get; set; }
+    [Parameter] public bool KeepDetail { get; set; }
     [Parameter] public bool SingleLineSummary { get; set; }
     [Parameter] public bool InitiallyExpanded { get; set; }
     [Parameter] public EventCallback<bool> ExpandedChanged { get; set; }

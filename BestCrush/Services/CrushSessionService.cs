@@ -29,7 +29,10 @@ public sealed record CrushSessionRuneLine(
     int Quantity,
     double? Value,
     IReadOnlyList<CrushSessionRuneLotLine> Lots
-);
+)
+{
+    public long DofusDbId { get; init; }
+}
 
 public sealed record NetworkCrushRuneResult(
     long DofusDbId,
@@ -43,6 +46,9 @@ public sealed record NetworkCrushResultLine(
 )
 {
     internal BestCrush.Network.Protocol.ItemDetailObservation? ObservedItem { get; init; }
+    internal ulong? FocusEffect { get; init; }
+    internal CrushInitialEstimate? Initial { get; init; }
+    internal CoefficientObservation? PriorCoefficient { get; init; }
 }
 
 public sealed record CrushSessionSnapshot(
@@ -816,26 +822,12 @@ public sealed class CrushSessionService
             IReadOnlyList<
                 CrushSessionRuneLine>
                 runeLines =
-                    _runes
-                        .Values
-                        .OrderBy(
-                            rune =>
-                                rune.Name
-                        )
-                        .Select(
-                            rune =>
-                                new
-                                CrushSessionRuneLine(
-                                    rune.Name,
-                                    rune.Quantity,
-                                    rune.Value,
-                                    rune.Lots
-                                )
-                        )
-                        .ToList();
+                    _runes.OrderBy(entry => entry.Value.Name)
+                        .Select(entry => new CrushSessionRuneLine(entry.Value.Name, entry.Value.Quantity,
+                            entry.Value.Value, entry.Value.Lots) { DofusDbId = entry.Key }).ToArray();
 
             double? totalValue =
-                runeLines.Count > 0 &&
+                (runeLines.Count > 0 || _networkCrushCount > 0) &&
                 runeLines.All(
                     rune =>
                         rune.Value
@@ -868,15 +860,13 @@ public sealed class CrushSessionService
 
     private void PublishSnapshot()
     {
-        CrushSessionSnapshot snapshot = CreateSnapshot();
-        string title;
-        string server;
+        CrushSessionSnapshot snapshot;
         lock (_stateLock)
         {
-            title = string.Join(" · ", _sessionEquipments.Values.Select(item => item.EquipmentName));
-            server = _sessionServerName ?? "";
+            snapshot = CreateSnapshot();
+            _workspace?.PublishCrush(snapshot,
+                string.Join(" · ", _sessionEquipments.Values.Select(item => item.EquipmentName)), _sessionServerName ?? "");
         }
-        _workspace?.PublishCrush(snapshot, title, server);
 
         MainThread
             .BeginInvokeOnMainThread(
@@ -949,12 +939,7 @@ public sealed class CrushSessionService
             (long DofusDbId, int Quantity),
             MarketPriceObservation>
             observations =
-                await marketPriceService
-                    .GetLatestObservationsForServerAsync(
-                        MarketObjectType.Rune,
-                        serverName,
-                        cancellationToken,
-                        excludeUnavailableLots: true);
+                await marketPriceService.GetRunePricesAsync(serverName, cancellationToken);
 
         CrushHistorySessionWriteModel?
             history = null;
@@ -963,7 +948,12 @@ public sealed class CrushSessionService
             line.EquipmentDofusDbId, equipments.GetValueOrDefault(line.EquipmentDofusDbId)?.Name ?? $"Objet #{line.EquipmentDofusDbId}",
             line.CoefficientPercent, CoefficientSource.InGameAutomatic, index + 1)
         {
-            Comparison = line.Runes.Count == 0 ? new(null, 0, null, 0, 0, 0, null, []) : null
+            // Preserve the actual split immediately, even when enrichment fails.
+            Comparison = new(null, line.Runes.Count == 0 ? 0 : null, null, 0, 0, 0, null,
+                line.Runes.Where(r => r.DofusDbId > 0 && r.Quantity > 0).GroupBy(r => r.DofusDbId)
+                    .Select(g => new CrushRuneComparison(runesById.GetValueOrDefault(g.Key)?.Name ?? $"Rune #{g.Key}",
+                        null, g.Sum(r => r.Quantity)) { DofusDbId = g.Key }).ToArray()) { CostsAvailable = false, Initial = line.Initial,
+                    FocusEvidence = CrushFocusEvidence.Unknown }
         }).ToArray();
 
         lock (_stateLock)
@@ -1101,9 +1091,9 @@ public sealed class CrushSessionService
             history =
                 TryPrepareHistorySaveLocked(
                     _sessionId, networkEquipment);
+            _workspace?.BeginCrush(history);
         }
 
-        _workspace?.BeginCrush();
         PublishSnapshot();
         if (history is not null)
             _ = PersistHistoryAsync(capturedSessionId, history, services =>
@@ -1117,6 +1107,8 @@ public sealed class CrushSessionService
                 Show
             );
     }
+
+    private string? RuneMarketServer => _workspace?.RuneMarketServer ?? currentServerState.ServerName;
 
     private void OnMarketDataChanged(
         object? sender,
@@ -1141,7 +1133,7 @@ public sealed class CrushSessionService
                     change.ServerName,
                     StringComparison.Ordinal) ||
                 !string.Equals(
-                    currentServerState.ServerName,
+                    RuneMarketServer,
                     change.ServerName,
                     StringComparison.Ordinal))
             {
@@ -1190,11 +1182,7 @@ public sealed class CrushSessionService
             IReadOnlyDictionary<
                 (long DofusDbId, int Quantity),
                 MarketPriceObservation> observations =
-                    await marketPriceService
-                        .GetLatestObservationsForServerAsync(
-                            MarketObjectType.Rune,
-                            serverName,
-                            excludeUnavailableLots: true);
+                    await marketPriceService.GetRunePricesAsync(serverName);
 
             Dictionary<
                 long,
@@ -1221,7 +1209,7 @@ public sealed class CrushSessionService
                         _sessionServerName, serverName,
                         StringComparison.Ordinal) ||
                     !string.Equals(
-                        currentServerState.ServerName, serverName,
+                        RuneMarketServer, serverName,
                         StringComparison.Ordinal))
                 {
                     return;

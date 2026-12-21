@@ -1,4 +1,6 @@
 using System.Net;
+using Tests.BestCrush.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Reflection;
 using BestCrush.Components.Overlays;
 using BestCrush.Domain.Models;
@@ -14,7 +16,7 @@ namespace Tests.BestCrush;
 public sealed class RuneRankingOverlayTest
 {
     private static Rune Rune(long id,string? name=null)=>new(id){Name=name??$"Rune Fo {id}",Characteristic=Characteristic.Strength};
-    private static MarketPriceObservation Quote(long id,long price,int lot=1)=>new(){DofusDbId=id,Price=price,Quantity=lot,ObjectType=MarketObjectType.Rune,ServerName="Kourial",Source=MarketPriceSource.InGameAutomatic,ObservedAtUtc=DateTime.UtcNow};
+    private static MarketPriceObservation Quote(long id,long price,int lot=1,string server="Kourial")=>new(){DofusDbId=id,Price=price,Quantity=lot,ObjectType=MarketObjectType.Rune,ServerName=server,Source=MarketPriceSource.InGameAutomatic,ObservedAtUtc=DateTime.UtcNow};
     private static IReadOnlyList<RuneRankingEntry> Rows()=>OverlayWorkspaceService.RankRunes(Enumerable.Range(1,8).Select(i=>Rune(i)),
         Enumerable.Range(1,8).ToDictionary(i=>((long)i,1),i=>Quote(i,900-i*100)));
 
@@ -47,11 +49,119 @@ public sealed class RuneRankingOverlayTest
         finally{if(File.Exists(path))File.Delete(path);}
     }
 
+    [Fact]
+    public async Task RankingReadsViewedPricesBeforeCaptureAndPrefersThePlayedServerWhenKnown()
+    {
+        using var database = new TestDatabase();
+        using var db = database.CreateContext();
+        db.Runes.Add(Rune(1, "Rune Fo"));
+        var brial = Quote(1, 200, server: "Brial");
+        db.MarketPriceObservations.AddRange(Quote(1, 59), brial);
+        await db.SaveChangesAsync();
+        using var provider = new ServiceCollection()
+            .AddSingleton(new RunesService(database))
+            .AddSingleton(new MarketPriceService(db, new TestDataPriorityProvider()))
+            .BuildServiceProvider();
+        var clients = new CurrentDofusClientsState();
+        var window = new DofusClientWindowKey(111, 1111);
+        clients.Update([new(new IntPtr(111), "Alpha - Ecaflip - 3.7.14.18 - Release", "Dofus", 0, 0, 100, 100)
+            { ProcessId = 1111 }], window);
+        var attribution = new WindowServerAttributionState();
+        attribution.Reset(1);
+        var servers = new CurrentServerState(attribution, true);
+        var data = new OverlayWorkspaceService(provider.GetRequiredService<IServiceScopeFactory>(),
+            servers, clients, null!, null!, new(), NullLogger<OverlayWorkspaceService>.Instance);
+        await data.LoadRuneRankingAsync();
+        Assert.Null(data.RuneRankingServer);
+        Assert.Empty(data.RuneRanking);
+
+        async Task Check(string expectedServer, double unitPrice)
+        {
+            await data.LoadRuneRankingAsync();
+            Assert.Null(data.RuneRankingError);
+            Assert.Equal(expectedServer, data.RuneRankingServer);
+            Assert.Equal(unitPrice, Assert.Single(data.RuneRanking).UnitPrice);
+        }
+        servers.SelectServer("Kourial");
+        await Check("Kourial", 59);
+        servers.SelectServer("Brial");
+        await Check("Brial", 200);
+        Assert.True(attribution.AssignPlayedServer(clients.SelectedClient!, "Kourial"));
+        await Check("Kourial", 59);
+        Assert.Null(servers.GetWindowCaptureLease(window));
+        Assert.Null(servers.GetCaptureLease());
+        attribution.Reset(2);
+        await Check("Brial", 200);
+        servers.Clear();
+        await data.LoadRuneRankingAsync();
+        Assert.Null(data.RuneRankingServer);
+        Assert.Empty(data.RuneRanking);
+    }
+
     private sealed class Capture:IComponentActivator
     {
         public RuneRankingOverlay Overlay=null!;
         public IComponent CreateInstance(Type type)
         {var c=(IComponent)Activator.CreateInstance(type)!;if(c is RuneRankingOverlay overlay)Overlay=overlay;return c;}
+    }
+
+    [Fact]
+    public async Task NameSearchAndSortableColumnsKeepPriceAndDensityIndependent()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"rune-sort-{Guid.NewGuid()}.json");
+        try
+        {
+            var capture = new Capture();
+            var preferences = new RuneRankingPreferences(path);
+            using var provider = new ServiceCollection().AddLogging().AddSingleton(preferences)
+                .AddSingleton<IComponentActivator>(capture).BuildServiceProvider();
+            await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            RuneRankingEntry[] rows =
+            [
+                new(Rune(1, "Rune Ré Feu"), 2, 200, (100, 40000)),
+                new(Rune(2, "Rune Age"), 1, 175, (1, 175)),
+                new(Rune(3, "Rune Ra Fo"), 10, 100, (10, 10000)),
+                new(Rune(4, "Rune Ré Terre"), 2, null, null)
+            ];
+            var root = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<RuneRankingOverlay>(
+                ParameterView.FromDictionary(new Dictionary<string, object?> { ["Rows"] = rows, ["Server"] = "Kourial" })));
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var sort = typeof(RuneRankingOverlay).GetMethod("SortBy", flags)!;
+            Task Render(Action update) => renderer.Dispatcher.InvokeAsync(() =>
+            {
+                update();
+                typeof(ComponentBase).GetMethod("StateHasChanged", flags)!.Invoke(capture.Overlay, null);
+            });
+            Task Sort(string column) => Render(() => sort.Invoke(capture.Overlay,
+                [Enum.Parse(sort.GetParameters().Single().ParameterType, column)]));
+            Task Search(string term) => Render(() => typeof(RuneRankingOverlay).GetField("_query", flags)!.SetValue(capture.Overlay, term));
+            async Task<string> Html() => WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+            async Task Check(params long[] ids)
+            {
+                var html = await Html();
+                var matches = System.Text.RegularExpressions.Regex.Matches(html, "aria-label=\"Masquer (Rune [^\"]+)\"");
+                Assert.Equal(ids.Select(id => rows.Single(r => r.Rune.DofusDbId == id).Rune.Name),
+                    matches.Select(match => match.Groups[1].Value));
+            }
+
+            Assert.Contains("Trier par K/u", await Html());
+            Assert.Contains($"{400:N2}</td>", await Html());
+            await Check(1, 2, 3);
+            await Sort("UnitPrice"); await Check(3, 1, 2);
+            await Sort("UnitPrice"); await Check(2, 1, 3);
+            await Sort("Name"); await Check(2, 3, 1);
+            await Sort("Name"); await Check(1, 3, 2);
+            await Sort("Ratio"); await Check(1, 2, 3);
+            await Sort("Ratio"); await Check(3, 2, 1);
+            await Search("400"); await Check();
+            await Search("  RE  "); await Check(1, 4);
+            await Search("ré feu"); await Check(1);
+            await Render(() => preferences.Hide("Kourial", 1));
+            await Check();
+            await Render(() => typeof(RuneRankingOverlay).GetMethod("Reset", flags)!.Invoke(capture.Overlay, null));
+            await Check(1, 2, 3);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
     }
 
     [Fact]

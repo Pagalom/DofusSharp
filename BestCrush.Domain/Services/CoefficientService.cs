@@ -206,13 +206,13 @@ IDataPriorityProvider dataPriorityProvider)
     public async Task<Dictionary<long, CoefficientObservation>>
         GetLatestObservationsForServerAsync(
             string serverName,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            long[]? equipmentIds = null)
     {
+        var query = context.CoefficientObservations.AsNoTracking().Where(c => c.ServerName == serverName);
+        if (equipmentIds is not null) query = query.Where(c => equipmentIds.Contains(c.DofusDbId));
         List<CoefficientObservation> observations =
-            await context.CoefficientObservations
-                .AsNoTracking()
-                .Where(c =>
-                    c.ServerName == serverName)
+            await query
                 .OrderByDescending(c => c.ObservedAtUtc)
                 .ThenByDescending(c => c.CaptureOrder)
                 .ToListAsync(cancellationToken);

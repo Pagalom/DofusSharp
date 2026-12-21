@@ -135,13 +135,13 @@ public sealed class ItemEconomicGraphService(IServiceScopeFactory scopes)
                 ?? equipment!.Characteristics.Select(c => c.Characteristic).ToHashSet();
             foreach (var rune in market.Runes.Where(r => displayedStats.Contains(r.Characteristic)))
                 dependencies.Add((MarketObjectType.Rune, rune.Id));
-            bool conservative = services.GetService<IBestCrushSettingsProvider>()?.CrushYieldEstimationMode == CrushYieldEstimationMode.Conservative;
-            var roll = request.Roll ?? equipment!.Characteristics.GroupBy(c => c.Characteristic).Select(g => g.First()).Select(c =>
-                new ForgemagingLine { Characteristic = c.Characteristic, Minimum = Math.Min(c.From, c.To), Maximum = Math.Max(c.From, c.To),
-                    Current = conservative ? Math.Min(c.From, c.To) : (int)Math.Round((c.From + (double)c.To) / 2) }).ToArray();
+            var roll = request.Roll ?? CrushingRoll.Create(equipment!,
+                services.GetService<IBestCrushSettingsProvider>()?.CrushYieldEstimationMode ?? CrushYieldEstimationMode.Average);
             var estimate = ForgemagingCrushAssessment.EstimateRoll(equipment!.Level, roll, market.Runes,
                 new(100, null) { Source = CoefficientSource.InGameAutomatic, ResalePrices = market.ResalePrices });
-            if (estimate.Missing.Count == 0 && estimate.Best is { Value: > 0 } best && double.IsFinite(best.Value)) valueAt100 = best.Value;
+            double? value = request.Choice is { } choice ? choice.ValueIn(estimate)
+                : estimate.Missing.Count == 0 ? estimate.Best?.Value : null;
+            if (value is > 0 && double.IsFinite(value.Value)) valueAt100 = value;
         }
         var coefficient = eligible ? CrushingCoefficient.Resolve(currentCoefficient, request.ItemId, request.ServerName) : null;
         var offers = request.ObjectType == MarketObjectType.Equipment

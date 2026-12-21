@@ -1,4 +1,5 @@
 @using BestCrush.Domain.Models
+@using BestCrush.Domain.Services
 @using BestCrush.Models
 @using BestCrush.Services
 @using System.Globalization
@@ -45,7 +46,7 @@
                             var value = RuneValues?.GetValueOrDefault(rune);
                             <div class="crush-rune">
                                 <StockItemArtwork ItemId="rune.DofusDbId" Stock="Stock"><ItemIconWithCount Item="rune" Count="yield" Size="Size.Small" /></StockItemArtwork>
-                                @if (value is { } known) { <span role="button" title="Cliquer pour copier la valeur" @onclick="() => CopyNumberAsync(known.Value)"><Kamas Amount="known.Value" Size="Size.Tiny" /></span> }
+                                @if (RuneSaleValuation.AfterListingTax(value?.Value) is double net) { <span role="button" title="Cliquer pour copier la valeur" @onclick="() => CopyNumberAsync(net)"><Kamas Amount="net" Size="Size.Tiny" /></span> }
                                 else { <span class="small text-secondary" title="Prix de rune manquant">—</span> }
                                 @if (value?.IsEstimated == true) { <span class="small text-secondary" title="Une partie de la valeur utilise des lots de vente estimés.">≈</span> }
                             </div>
@@ -78,7 +79,7 @@
         .Concat(Equipment.EquipmentRecipe.Select(x => ((IItem)x.IngredientEquipment, x.Count)));
     protected override void OnParametersSet()
     {
-        _estimatedPrice = AdjustedRuneValue ?? RuneValues?.Values.Sum(x => x.Value);
+        _estimatedPrice = AdjustedRuneValue ?? RuneSaleValuation.AfterListingTax(RuneValues?.Values.Sum(x => x.Value));
         _focusedRune = Runes?.Keys.FirstOrDefault(r => r.Characteristic == FocusedCharacteristic);
     }
     private Task CopyTextAsync(string? value)

@@ -24,7 +24,7 @@ public sealed class Dofus38CharacterProfessionsProtocolTest
     }
 
     private static byte[] Character(ulong id, string name, ulong level, ulong breed) =>
-        Message(Unsigned(4, id), Bytes(2, Message(Unsigned(1, level),
+        Message(Unsigned(1, id), Bytes(2, Message(Unsigned(1, level),
             Bytes(2, Encoding.UTF8.GetBytes(name)), Bytes(5, Message(
                 Unsigned(3, 900_001), Unsigned(6, breed))))));
 

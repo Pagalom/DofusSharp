@@ -2,44 +2,54 @@
 @using BestCrush.Domain.Models
 @using BestCrush.Domain.Services
 @using BestCrush.Services
+@using BestCrush.Models
 @using Microsoft.Extensions.DependencyInjection
 @inject IServiceProvider OverlayServices
+@implements IDisposable
 
-<ServiceResult SingleLineSummary="true" InitiallyExpanded="InitiallyExpanded" ExpandedChanged="SetExpanded" Focus="EffectiveFocus" FocusItemName="@Equipment.Name">
+<ServiceResult SingleLineSummary="true" KeepDetail="HasChoice" InitiallyExpanded="InitiallyExpanded" ExpandedChanged="SetExpanded" Focus="EffectiveFocus" FocusItemName="@Equipment.Name">
     <Summary>
         @Identity
         @{
             var overview = Overview;
-            var values = _expanded ? _detailSummary ?? RankedSummary : RankedSummary;
+            var values = _detailSummary ?? RankedSummary;
+            var route = CrushingResultOverview.Route(Mode, overview.CraftCost, overview.PurchaseCost);
+            var outcomeColor = CrushingGainColor.ForHeader(values?.Gain, values?.Cost);
         }
         <span class="crush-header-stats">
-            @if (overview.CraftCost is not null)
+            @if (overview.IsOwned && overview.AcquisitionCost is { } paid)
             {
-                <span class="result-stat"><small>Prix de craft</small><strong>@Money(overview.CraftCost)</strong></span>
+                var origin = overview.Origin switch
+                {
+                    EquipmentAcquisitionKind.Craft => "Craft",
+                    EquipmentAcquisitionKind.Purchase => "Achat",
+                    _ => "Obtention"
+                };
+                var hasFm = values?.Cost - paid > .0001;
+                @if (overview.Origin != EquipmentAcquisitionKind.Craft || overview.CraftCost != paid)
+                {
+                    @Price("Craft", overview.CraftCost, false, null)
+                }
+                @if (overview.Origin != EquipmentAcquisitionKind.Purchase || overview.PurchaseCost != paid)
+                {
+                    @Price("Achat HDV", overview.PurchaseCost, false, null)
+                }
+                @Price(hasFm ? $"{origin} + FM" : origin, values?.Cost ?? paid,
+                    values?.Gain.HasValue == true, values?.Cost.HasValue == true ? values?.RuneValue : null)
             }
-            @if (overview.PurchaseCost is not null)
+            else
             {
-                <span class="result-stat"><small>Prix d’achat</small><strong>@Money(overview.PurchaseCost)</strong></span>
-            }
-            @if (overview.AcquisitionCost is not null &&
-                (overview.AcquisitionLabel == "Prix d’obtention" ||
-                 overview.AcquisitionCost != (overview.AcquisitionLabel == "Prix de craft" ? overview.CraftCost : overview.PurchaseCost)))
-            {
-                <span class="result-stat"><small>Prix d’obtention</small><strong>@Money(overview.AcquisitionCost)</strong></span>
-            }
-            @if (overview.SuggestedSale is not null)
-            {
-                <span class="result-stat"><small>Prix de vente conseillé</small><strong>@Money(overview.SuggestedSale)</strong></span>
+                @Price("Craft", overview.CraftCost, route == EquipmentAcquisitionKind.Craft && values?.Gain is not null, values?.RuneValue)
+                @Price("Achat", overview.PurchaseCost, route == EquipmentAcquisitionKind.Purchase && values?.Gain is not null, values?.RuneValue)
             }
             <span class="result-stat"><small>Coefficient</small><strong><CoefficientValue FloatingTooltip="true" ItemName="@Equipment.Name"
-                Value="overview.Coefficient.CoefficientPercent" ObservedAtUtc="overview.Coefficient.ObservedAtUtc" Source="overview.Coefficient.Source" /></strong></span>
-            @if (_expanded || RankedSummary.HasValue)
+                Value="overview.Coefficient.CoefficientPercent" ObservedAtUtc="overview.Coefficient.ObservedAtUtc" Source="overview.Coefficient.Source" /> <CrushMultiplier Level="Equipment.Level" Percent="overview.Coefficient.CoefficientPercent" Source="overview.Coefficient.Source" /></strong></span>
+            @if (_expanded || values.HasValue)
             {
-                <span class="result-stat"><small>Rentabilité</small><strong>@Percent(values?.RoiPercent)</strong></span>
                 <span class="result-stat"><small>Valeur des runes</small><strong>@Money(values?.RuneValue)</strong></span>
-                <span class="result-stat">
-                    <small>@GainLabel</small>
-                    <strong style="color:@CrushingGainColor.For(values?.Gain ?? double.NaN, values?.Cost)">@Money(values?.Gain)</strong>
+                <span class="crush-outcome" style="--outcome:@outcomeColor">
+                    <span class="result-stat"><small>Rentabilité</small><strong>@Percent(values?.RoiPercent)</strong></span>
+                    <span class="result-stat"><small>@GainLabel</small><strong>@Money(values?.Gain)</strong></span>
                 </span>
                 <span class="crush-summary-focus-slot">
                 @if (values is { RuneFocus: { } focus })
@@ -63,7 +73,7 @@
         </span>
     </Summary>
     <ChildContent>
-        <CrushingItemDetail Equipment="Equipment" ServerName="@ServerName" Owned="Owned" Purchase="Purchase"
+        <CrushingItemDetail @ref="_detail" Mode="Mode" Equipment="Equipment" ServerName="@ServerName" Owned="Owned" Purchase="Purchase"
                             Craft="Craft" ShowOverview="false" SummaryChanged="UpdateSummary" />
         @ChildContent
     </ChildContent>
@@ -80,6 +90,7 @@
     [Parameter] public MarketPriceObservation? Purchase { get; set; }
     [Parameter] public CoefficientObservation? Coefficient { get; set; }
     [Parameter] public CraftCostResult? Craft { get; set; }
+    [Parameter] public ProfitabilityFilterMode Mode { get; set; }
     [Parameter] public bool InitiallyExpanded { get; set; }
     [Parameter] public EventCallback Focus { get; set; }
     [Parameter] public string GainLabel { get; set; } = "Gain estimé";
@@ -87,12 +98,51 @@
     private CrushingResultOverview Overview => _detailSummary?.Overview ?? new(
         Equipment.Recipe.Count + Equipment.EquipmentRecipe.Count > 0 ? Craft?.TotalCost : null,
         Purchase is { IsCleared: false, Price: > 0 } ? Purchase.Price : null,
-        Purchase is { IsCleared: false, Price: > 0 } ? MarketPriceService.ResaleLotPrice(Purchase.Price) : null,
-        new(Coefficient?.CoefficientPercent, Coefficient?.ObservedAtUtc) { Source = Coefficient?.Source });
+        new(Coefficient?.CoefficientPercent, Coefficient?.ObservedAtUtc) { Source = Coefficient?.Source },
+        Owned is not null, Owned?.AcquisitionCost, Owned?.Acquisition?.Kind);
 
+    private static RenderFragment Price(string label, double? cost, bool selected, double? runes) => @<text>
+        @if (cost is { } price)
+        {
+            double? gain = runes - price;
+            var hint = gain is { } amount ? $"{amount:+#,0;-#,0;0} K" : null;
+            if (gain is { } net && price > 0) hint += $" · {100 * net / price:+0.0;-0.0;0.0} %";
+            <span class="result-stat crush-price @(selected ? "chosen" : null)"
+                  data-bs-toggle="@(hint is null ? null : "tooltip")" data-bs-title="@hint" tabindex="@(hint is null ? null : "0")">
+                <small>@if (selected) { <i class="bi bi-check2" aria-label="Coût retenu"></i> }@label</small>
+                <strong style="color:@CrushingGainColor.ForHeader(gain, price)">@Money(price)</strong>
+            </span>
+        }
+    </text>;
+
+    private CrushingItemDetail? _detail;
     private EventCallback EffectiveFocus => EventCallback.Factory.Create(this, () =>
-        OverlayServices.GetService<OverlayWorkspaceService>() is not { } overlays ? Task.CompletedTask : Owned is { } owned
-            ? overlays.FocusOwnedAsync(owned, ServerName) : overlays.FocusAsync(Equipment, ServerName));
+        OverlayServices.GetService<OverlayWorkspaceService>() is not { } overlays ? Task.CompletedTask
+            : _detailSummary is not null && _detail is not null ? _detail.FocusInOverlayAsync(overlays)
+            : Owned is { } owned
+            ? overlays.FocusOwnedAsync(owned, ServerName, choice: _detailSummary?.Choice)
+            : overlays.FocusAsync(Equipment, ServerName, choice: _detailSummary?.Choice));
+    private OverlayWorkspaceService? _workspace;
+    private bool HasSharedRoll => Owned is null && _workspace is not null &&
+        (_workspace.SimulationFor(ServerName, Equipment.DofusDbId) is not null ||
+         _workspace.Profitability is { InstanceKey: not null } current &&
+         current.Server == ServerName && current.Item.DofusDbId == Equipment.DofusDbId);
+    private bool HasChoice => _detailSummary?.Choice is not null || HasSharedRoll;
+    protected override void OnInitialized()
+    {
+        _workspace = OverlayServices.GetService<OverlayWorkspaceService>();
+        if (_workspace is not null) _workspace.RollSelectionChanged += RefreshCollapsed;
+    }
+    private void RefreshCollapsed(string server, long id, OwnedForgemagingEquipment? owned)
+    {
+        if (_expanded || Owned is not null || (id != 0 && (id != Equipment.DofusDbId ||
+            !string.Equals(server, ServerName, StringComparison.OrdinalIgnoreCase)))) return;
+        _ = InvokeAsync(() => { if (!HasChoice) _detailSummary = null; StateHasChanged(); });
+    }
+    public void Dispose()
+    {
+        if (_workspace is not null) _workspace.RollSelectionChanged -= RefreshCollapsed;
+    }
     private bool? _initialExpansion;
     private bool _expanded;
     private CrushingResultSummary? _detailSummary;
@@ -107,12 +157,12 @@
     private void SetExpanded(bool expanded)
     {
         _expanded = expanded;
-        _detailSummary = null;
+        if (!HasChoice) _detailSummary = null;
     }
 
     private void UpdateSummary(CrushingResultSummary summary)
     {
-        if (_expanded) _detailSummary = summary;
+        _detailSummary = _expanded || HasSharedRoll || summary.Choice is not null ? summary : null;
     }
 
     private static string Money(double? value) => value is { } amount && double.IsFinite(amount) ? $"{amount:N0} K" : "—";

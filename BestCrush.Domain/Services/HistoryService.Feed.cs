@@ -35,7 +35,7 @@ public sealed partial class HistoryService
             Id = s.Id, ObservedAtUtc = s.CompletedAtUtc,
             Name = s.Equipments.OrderBy(e => e.RowY).Select(e => e.EquipmentName).FirstOrDefault() ?? "Concassage",
             DofusDbId = null, Kind = CrushHistoryEntryKind.Operation,
-            Value = s.DiscountedTotalValue ?? s.TotalValue,
+            Value = s.DiscountedTotalValue ?? s.TotalValue * (1 - s.DiscountPercent / 100),
             Quantity = s.Equipments.Count(), Source = null, IsCleared = false
         });
         // A result already contains each destroyed item's coefficient. Suppress

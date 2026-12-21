@@ -82,7 +82,10 @@ public sealed class CrushingFocusAndMultipleJobsTest
         Assert.False(CrushingFocusRules.HasExo(item,new Dictionary<Characteristic,double>{{Characteristic.Strength,20}}));
         var snapshot=new ProfitabilityOverlaySnapshot(item,Server,"Jet rÃ©el",result,100,null,null,[],[],[]){HasExo=true};
         var selection=new OverlayProfitabilitySelection();selection.Reset(snapshot,OverlayAcquisition.Purchase);
-        Assert.Null(selection.Focus);selection.Refresh(snapshot);Assert.Null(selection.Focus);
+        Assert.Equal(Characteristic.Strength,selection.Focus);
+        selection.Refresh(snapshot);Assert.Equal(Characteristic.Strength,selection.Focus);
+        selection.SelectFocus(null);selection.Refresh(snapshot);Assert.Null(selection.Focus);
+        Assert.True(selection.ManualFocus);
         selection.SelectFocus(Characteristic.Strength);selection.Refresh(snapshot);Assert.Equal(Characteristic.Strength,selection.Focus);
         Assert.DoesNotContain(OverlayRoute.PurchaseSale,snapshot.AvailableRoutes);
         selection.SelectRoute(OverlayRoute.PurchaseSale);selection.Refresh(snapshot);Assert.Equal(OverlayRoute.PurchaseCrush,selection.Route);
@@ -93,6 +96,8 @@ public sealed class CrushingFocusAndMultipleJobsTest
             new(){Characteristic=Characteristic.Ap,Current=1}],
             runes.Select(r=>new ForgemagingRune(r.DofusDbId,r.Name,r.Characteristic,1,100)).ToArray(),
             new(100,null){ResalePrices=context.RunePrices});
+        Assert.Equal(snapshot.DefaultFocus,fm.Best!.Focus);
+        Assert.Equal(snapshot.BestFocus!.AdjustedRuneValue,fm.Best.Value,6);
         Assert.NotNull(fm.Lines.Single(l=>l.Stat==Characteristic.Strength).FocusQuantity);
         Assert.Null(fm.Lines.Single(l=>l.Stat==Characteristic.Hunting).FocusQuantity);
         Assert.Null(fm.Lines.Single(l=>l.Stat==Characteristic.Ap).FocusQuantity);

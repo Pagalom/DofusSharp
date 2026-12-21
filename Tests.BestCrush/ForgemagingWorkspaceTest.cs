@@ -7,6 +7,7 @@ using BestCrush.Domain;
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
 using BestCrush.Services;
+using BestCrush.Models;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,11 +24,13 @@ public sealed class ForgemagingWorkspaceTest
     {
         public ForgemagingWorkspace Workspace = null!;
         public CrushingItemDetail CrushingDetail = null!;
+        public ServiceResult Result = null!;
         public IComponent CreateInstance(Type type)
         {
             var component = (IComponent)Activator.CreateInstance(type)!;
             if (component is ForgemagingWorkspace workspace) Workspace = workspace;
             if (component is CrushingItemDetail detail) CrushingDetail = detail;
+            if (component is ServiceResult result) Result = result;
             return component;
         }
     }
@@ -133,6 +136,142 @@ public sealed class ForgemagingWorkspaceTest
         Assert.Contains($"{1095.6:N1} %</strong>", after);
     }
 
+    [Theory]
+    [InlineData(ProfitabilityFilterMode.Best, 569333, 988000, "Craft")]
+    [InlineData(ProfitabilityFilterMode.Best, 988000, 569333, "Achat")]
+    [InlineData(ProfitabilityFilterMode.Purchase, 569333, 988000, "Achat")]
+    [InlineData(ProfitabilityFilterMode.Craft, 988000, 569333, "Craft")]
+    public async Task CrushHeaderShowsBothMarginsAndOnlyTheRetainedRoute(
+        ProfitabilityFilterMode mode, long craft, long purchase, string chosen)
+    {
+        using var database = new TestDatabase();
+        await Seed(database);
+        await using (var db = database.CreateContext())
+        {
+            db.MarketPriceObservations.Add(EconomicTestData.Price(1, 1, purchase, server: "A",
+                type: MarketObjectType.Equipment, at: DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var services = Services(database, new Capture(), Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json"));
+        services.AddScoped<CoefficientService>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        var item = new Equipment(1) { Name = "Objet", Level = 154 };
+        item.Recipe.Add(new(item, new Resource(2) { Name = "Bois" }, 1));
+        item.Characteristics.Add(new(item, Characteristic.Strength, 10, 20));
+        var cost = chosen == "Craft" ? craft : purchase;
+        async Task<string> Render(bool expanded)
+        {
+            var parameters = new Dictionary<string, object?>
+            {
+                ["Equipment"] = item, ["ServerName"] = "A", ["InitiallyExpanded"] = expanded,
+                ["Identity"] = (RenderFragment)(builder => builder.AddContent(0, item.Name)),
+                ["Mode"] = mode,
+                ["Coefficient"] = new CoefficientObservation { DofusDbId = 1, ServerName = "A", ObservedAtUtc = DateTime.UtcNow, CoefficientPercent = 392, Source = CoefficientSource.DofocusInitial },
+                ["Purchase"] = EconomicTestData.Price(1, 1, purchase, type: MarketObjectType.Equipment),
+                ["Craft"] = new CraftCostResult([new(2, "Bois", 1, new MarketPurchaseResult(craft, 1, 1, new Dictionary<int,int>()))]),
+                ["RankedSummary"] = new CrushingResultSummary(607259, 607259 - cost, cost)
+            };
+            var card = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<CrushingResultCard>(
+                ParameterView.FromDictionary(parameters)));
+            return WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(card.ToHtmlString));
+        }
+        var header = await Render(false);
+        Assert.Single(Regex.Matches(header, "Coût retenu"));
+        Assert.Contains($"</i>{chosen}</small>", header);
+        Assert.Contains($"data-bs-title=\"{37926:+#,0} K · {6.7:+0.0} %\"", header);
+        Assert.Contains($"data-bs-title=\"-{380741:#,0} K · -{38.5:0.0} %\"", header);
+        Assert.Contains("data-bs-title=\"Dofocus\"", header);
+        Assert.DoesNotContain("Prix de vente conseillé", header);
+        var expandedCard = await Render(true);
+        var split = expandedCard.Split("</summary>");
+        Assert.Contains($"</i>{chosen}</small>", split[0]);
+        Assert.DoesNotContain("Prix de vente conseillé", split[0]);
+        Assert.Contains("Prix de vente conseillé", split[1]);
+    }
+
+    [Fact]
+    public async Task CrushingCardUsesTheChosenScenarioUntilResetOrJetBecomesInvalid()
+    {
+        using var database = new TestDatabase();
+        await Seed(database);
+        await using (var db = database.CreateContext())
+        {
+            db.MarketPriceObservations.AddRange(
+                EconomicTestData.Price(13, 1, 100, server: "A", type: MarketObjectType.Rune, at: DateTime.UtcNow),
+                EconomicTestData.Price(1, 1, 100, server: "A", type: MarketObjectType.Equipment, at: DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var capture = new Capture();
+        var services = Services(database, capture, Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json"));
+        services.AddScoped<CoefficientService>();
+        using var bootstrap = new ServiceCollection().BuildServiceProvider();
+        var workspace = new OverlayWorkspaceService(bootstrap.GetRequiredService<IServiceScopeFactory>(),
+            new CurrentServerState(), new CurrentDofusClientsState(), null!, null!, new MarketDataChangeNotifier(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<OverlayWorkspaceService>.Instance);
+        services.AddSingleton(workspace);
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        var item = new Equipment(1) { Name = "Objet", Level = 200 };
+        item.Characteristics.Add(new(item, Characteristic.Strength, 0, 21));
+        item.Characteristics.Add(new(item, Characteristic.Chance, 10, 10));
+        var card = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<CrushingResultCard>(
+            ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                ["Equipment"] = item, ["ServerName"] = "A", ["InitiallyExpanded"] = true,
+                ["Identity"] = (RenderFragment)(builder => builder.AddContent(0, item.Name))
+            })));
+        async Task<string> Html() => WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(card.ToHtmlString));
+        Task Select(Characteristic? stat) => renderer.Dispatcher.InvokeAsync(() =>
+            (Task)typeof(CrushingItemDetail).GetMethod("SelectFocus", Hidden)!.Invoke(capture.CrushingDetail, [stat])!);
+        CrushingRollEstimate Estimate() => (CrushingRollEstimate)typeof(CrushingItemDetail)
+            .GetField("_estimate", Hidden)!.GetValue(capture.CrushingDetail)!;
+        var estimate = Estimate();
+        Assert.Equal(Characteristic.Chance, estimate.Best!.Focus);
+        var force = estimate.Lines.Single(row => row.Stat == Characteristic.Strength).FocusValue!.Value;
+        await Select(Characteristic.Strength);
+        var html = await Html();
+        Assert.Contains("aria-pressed=\"true\"", html);
+        Assert.Contains("aria-label=\"Focus Force\"", html);
+        Assert.Contains($"{force:N0} K</strong>", html);
+        Assert.Contains($"{force - 100:N0} K</strong>", html);
+        Assert.Contains($"{force - 100:N1} %</strong>", html);
+        Task Toggle() => renderer.Dispatcher.InvokeAsync(() =>
+            (Task)typeof(ServiceResult).GetMethod("Toggle", Hidden)!.Invoke(capture.Result, null)!);
+        await Toggle();
+        Assert.Contains($"{force:N0} K</strong>", await Html());
+        await using (var db = database.CreateContext())
+        {
+            db.MarketPriceObservations.Add(EconomicTestData.Price(1, 1, 125,
+                server: "A", type: MarketObjectType.Equipment, at: DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        provider.GetRequiredService<MarketDataChangeNotifier>().Notify(MarketObjectType.Equipment, 1, "A");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!(await Html()).Contains($"{force - 125:N0} K</strong>")) await Task.Delay(20, timeout.Token);
+        await Toggle();
+        Assert.Contains("aria-label=\"Focus Force\"", await Html());
+        await Select(null);
+        html = await Html();
+        Assert.DoesNotContain("class=\"crush-summary-focus\"", html);
+        Assert.Contains($"{estimate.StandardTotal:N0} K</strong>", html);
+        await Select(null);
+        Assert.Contains($"{estimate.Best.Value:N0} K</strong>", await Html());
+        await Select(Characteristic.Strength);
+        var preset = typeof(CrushingItemDetail).GetMethod("SetPreset", Hidden)!;
+        Task Set(string name) => renderer.Dispatcher.InvokeAsync(() => (Task)preset.Invoke(capture.CrushingDetail,
+            [Enum.Parse(preset.GetParameters().Single().ParameterType, name)])!);
+        await Set("Maximum");
+        Assert.Equal(CrushYieldEstimationMode.Maximum, workspace.SimulationFor("A", 1)!.Preset);
+        await workspace.SelectSimulationAsync("A", 1, new(CrushYieldEstimationMode.Average));
+        Assert.Contains("value=\"10.5\"", await Html());
+        Assert.Contains("aria-label=\"Focus Force\"", await Html());
+        await Set("Conservative");
+        Assert.Contains("aria-label=\"Focus Chance\"", await Html());
+        await Select(Characteristic.Strength);
+        Assert.DoesNotMatch("<button[^>]*class=\"crush-choice[^>]*aria-pressed=\"true\"", await Html());
+    }
+
     [Fact]
     public async Task WorkshopUsesOnlyObservedRollAndRefreshesPricesWithoutManualAction()
     {
@@ -234,6 +373,25 @@ public sealed class ForgemagingWorkspaceTest
             Assert.DoesNotContain("Objectif : Force", preparation);
             Assert.DoesNotContain("+ Exo", preparation);
             Assert.Contains("Prochaine étape", preparation);
+            Assert.Contains("Focus de concassage", preparation);
+            Assert.Contains("Sans focus", preparation);
+            var initial = live.View("A").Preparation;
+            Assert.NotNull(initial);
+            live.ChooseCrushingFocus("old-recording", new CrushingFocusChoice(null));
+            live.ChooseCrushingFocus(recording, new CrushingFocusChoice(Characteristic.Chance));
+            Assert.Same(initial, live.View("A").Preparation);
+            live.ChooseCrushingFocus(recording, new CrushingFocusChoice(Characteristic.Strength));
+            var selected = live.View("A");
+            Assert.Equal(Characteristic.Strength, selected.CrushFocus?.Stat);
+            Assert.NotSame(initial, selected.Preparation);
+            Assert.Same(selected.Preparation, live.View("A").Preparation);
+            await Until(() => ReferenceEquals(selected.Preparation, Field<CrushingPreparationPlan?>(capture.Workspace, "_crushPlan")));
+            live.ChooseCrushingFocus(recording, new CrushingFocusChoice(null));
+            var without = live.View("A");
+            Assert.NotNull(without.CrushFocus);
+            Assert.Null(without.CrushFocus.Value.Stat);
+            Assert.NotSame(selected.Preparation, without.Preparation);
+            await Until(() => ReferenceEquals(without.Preparation, Field<CrushingPreparationPlan?>(capture.Workspace, "_crushPlan")));
             Assert.DoesNotContain("Il manque des données pour conseiller une rune.", preparation);
             await using (var db = database.CreateContext())
             {
@@ -243,13 +401,56 @@ public sealed class ForgemagingWorkspaceTest
             }
             provider.GetRequiredService<MarketDataChangeNotifier>().Notify(MarketObjectType.Rune, 11, "A");
             await Until(() => Field<IReadOnlyList<ForgemagingRune>>(capture.Workspace, "_runes").Any(rune => rune.Id == 11 && rune.UnitPrice == 4));
+            Assert.NotSame(without.Preparation, live.View("A").Preparation);
+            Assert.Equal(without.CrushFocus, live.View("A").CrushFocus);
+            // Special workshop consumables are not equipment, even when deposited as a single unit.
+            await using (var db = database.CreateContext())
+            {
+                db.Resources.Add(new Resource(810) { Name = "Rune de Signature", Level = 1 });
+                db.Resources.Add(new Resource(811) { Name = "Rune de Transcendance", Level = 1 });
+                db.MarketPriceObservations.Add(Utils.EconomicTestData.Price(811, 10, 250,
+                    server: "A", type: MarketObjectType.Resource, at: DateTime.UtcNow));
+                await db.SaveChangesAsync();
+            }
+            var visit = live.View("A").Visit;
+            void Special(ulong uid, ulong id, int value)
+            {
+                live.Observe(Wire("C→S", "jys", [..V(1,uid), ..V(3,1), ..V(13,uid)]));
+                byte[] consumable = [..V(3,1), ..V(4,id), ..V(5,uid)];
+                live.Observe(Wire("S→C", "kch", [21,0,0,0,0,..B(3,[..B(1,consumable),..V(4,63)])]));
+                live.Observe(Wire("C→S", LiveForgemagingProtocol.ReadyKey, V(1,1)));
+                live.Observe(Wire("S→C", "irx", B(3,[..V(1,0),..V(3,uid)])));
+                byte[] updated = [..V(3,1),..V(4,1),..V(5,500),..B(7,[..V(5,(ulong)value),..V(10,118)])];
+                live.Observe(Wire("S→C","kco",[..V(1,2),..B(2,[..V(3,0),..B(4,updated)])]));
+            }
+            Special(501,810,8);
+            Special(502,811,11);
+            await Until(() => live.View("A").Session?.Attempts.Count == 2);
+            var modified = live.View("A").Session!;
+            Assert.Equal(1, modified.ItemId);
+            Assert.Equal(11, modified.Lines.Single(l => l.Characteristic == Characteristic.Strength).Current);
+            Assert.All(modified.Attempts, a => { Assert.True(a.Rune.IsSpecial); Assert.Null(a.PredictedOdds); Assert.Equal(visit, a.Visit); });
+            Assert.Equal(25, modified.Receipt.KnownCost);
+            Assert.Equal(1, modified.Receipt.Unpriced);
+            live.Observe(Wire("C→S","jys",[..V(1,500),..V(3,unchecked((ulong)-1L))]));
+            await Until(() => live.View("A").LastSession is not null);
+            Assert.False(live.View("A").CanTrack);
+            Assert.Null(live.View("A").Preparation);
+            Assert.Equal(2, live.View("A").LastSession!.Receipt.Count);
             live.Observe(Wire("S→C", "kbr", []));
             await Until(() => Field<ForgemagingSession?>(capture.Workspace, "_session") is null);
+            Assert.Contains("Dernière FM", WebUtility.HtmlDecode(await Html()));
             Assert.DoesNotContain("Manuel", WebUtility.HtmlDecode(await Html()));
             Deposit();
             await Until(() => Field<ForgemagingSession?>(capture.Workspace, "_session") is not null);
             Assert.DoesNotContain(live.View("A").Session!.Lines, l => l.Characteristic == Characteristic.Chance);
+            Assert.NotEqual(visit, live.View("A").Visit);
+            Assert.Equal(2, live.View("A").Session!.Attempts.Count);
+            Assert.Contains("Passage actuel", WebUtility.HtmlDecode(await Html()));
+            live.Observe(Wire("S→C","kbr",[]));
+            await Until(() => live.View("A").LastSession is not null);
             servers.SelectServer("B");
+            Assert.Null(live.View("B").LastSession);
             await Until(() => Field<ForgemagingSession?>(capture.Workspace, "_session") is null);
             Assert.False(live.View("A").CanTrack);
         }

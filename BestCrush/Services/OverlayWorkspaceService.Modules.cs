@@ -18,7 +18,8 @@ public sealed partial class OverlayWorkspaceService
     private long _petRevision;
     private DateTime _petRetryAfter;
     private DateTime _petLoadedAt;
-    private string? _breedingSignature, _fmSignature;
+    private string? _breedingSignature;
+    private CrushingPreparationPlan? _fmPlan;
     private int _pollTicks;
     private bool _petsRequested;
     private volatile bool _petDirty=true;
@@ -54,19 +55,22 @@ public sealed partial class OverlayWorkspaceService
     }
     private void PetInputsChanged(){Interlocked.Increment(ref _petRevision);_petDirty=true;_petLoadedAt=default;_petRetryAfter=default;}
     public void OverlayVisibilityChanged(WorkspaceOverlayKind kind,bool visible){if(kind==WorkspaceOverlayKind.Pets)_petsRequested=visible;if(kind==WorkspaceOverlayKind.Runes)_runesRequested=visible;}
-    private bool _fmPrepareCrushing=true;
-    public void SetFmIntent(bool crushing)
-    {if(_fmPrepareCrushing==crushing)return;_fmPrepareCrushing=crushing;_fmSignature=null;ReadFm();Notify();}
+    public void ChooseFmFocus(string? recording, CrushingFocusChoice? choice) =>
+        fm.ChooseCrushingFocus(recording, choice);
     private IReadOnlyDictionary<int,BreedingSpecies> _mountSpecies=new Dictionary<int,BreedingSpecies>();
     private int _mountNamesLoading;
     private int _petLoading;
     private long _focusIntent;
     private bool _replayingCrush;
     private CrushHistorySessionWriteModel? _currentCrush;
-    public void BeginCrush() { _replayingCrush=false;_currentCrush=null; }
+    public void BeginCrush(CrushHistorySessionWriteModel? session = null)
+    {
+        _replayingCrush = false;
+        _currentCrush = session;
+    }
     public DofusClientWindowKey? TargetWindow => clients.SelectedClient?.Key;
-    public event Action<string>? ModuleRequested;
-    public void OpenModule(string slug) => ModuleRequested?.Invoke(slug);
+    public event Action<string, ProfitabilityOverlaySnapshot?>? ModuleRequested;
+    public void OpenModule(string slug, ProfitabilityOverlaySnapshot? item = null) => ModuleRequested?.Invoke(slug, item);
     public OverlayModuleView Module(WorkspaceOverlayKind kind) => _modules.GetValueOrDefault(kind) ??
         new(OverlayWindowsService.Title(kind),[],kind switch{
             WorkspaceOverlayKind.Crush=>"Aucun concassage relevé.",WorkspaceOverlayKind.Forgemaging=>"Déposez un objet à l’atelier.",
@@ -115,8 +119,13 @@ public sealed partial class OverlayWorkspaceService
     }
     internal async Task FocusAcquisitionAsync(ObservedEquipmentAcquisition acquisition,NetworkCaptureLease lease)
     {
-        var intent=Interlocked.Increment(ref _focusIntent);
         if(lease.Window is not { } window || TargetWindow!=window || !servers.IsCaptureLeaseActive(lease))return;
+        // Buying from the item being compared must not switch the market view
+        // to the paid cost of an owned copy. The store already has its UID.
+        if(acquisition.Acquisition.Kind==EquipmentAcquisitionKind.Purchase && _window==window &&
+            _item?.DofusDbId==acquisition.ItemId && _instanceIdentity is null && _origin is null &&
+            string.Equals(_server,lease.ServerName,StringComparison.OrdinalIgnoreCase))return;
+        var intent=Interlocked.Increment(ref _focusIntent);
         try
         {
             // The stock observer and acquisition correlation complete independently.
@@ -167,26 +176,81 @@ public sealed partial class OverlayWorkspaceService
             if(acquisition?.Kind==EquipmentAcquisitionKind.Craft && server is not null)
                 cost=(await scope.ServiceProvider.GetRequiredService<ForgemagingDataService>().GetEquipmentCraftCostsAsync(server,[session.ItemId],_stop.Token)).GetValueOrDefault(session.ItemId)?.TotalCost;
             if(TargetWindow!=window || intent!=Volatile.Read(ref _focusIntent))return;
+            var receipt=session.Receipt;
             await FocusCoreAsync(item,server,session.Lines.ToDictionary(l=>l.Characteristic,l=>(double)l.Current!.Value),
                 acquisition?.Kind==EquipmentAcquisitionKind.Craft?OverlayAcquisition.Craft:OverlayAcquisition.Purchase,
-                cost,"Jet réel · FM",session.KnownSpent,session.UnpricedAttempts==0,view.StockKey);
+                cost,"Jet réel · FM",receipt.KnownCost,receipt.Unpriced==0,view.StockKey,receipt:receipt);
             AutomaticShowRequested?.Invoke(WorkspaceOverlayKind.Profitability);
+            ApplyWorkshopChoice(fm.View(server));
             AutomaticShowRequested?.Invoke(WorkspaceOverlayKind.Forgemaging);
         }
         catch(Exception ex) when(!_stop.IsCancellationRequested){logger.LogWarning(ex,"Could not focus workshop equipment");}
     }
+    private void ApplyWorkshopChoice(LiveForgemagingView view)
+    {
+        if (!view.CanTrack || view.StockKey is null || view.StockKey != _instanceIdentity ||
+            Profitability is not { } profit || profit.Item.DofusDbId != view.Session?.ItemId) return;
+        if (view.CrushFocus is { } choice)
+        {
+            if (profit.Scenario(choice.Stat) is not null) Selection.SelectFocus(choice.Stat);
+        }
+        else if (Selection.ManualFocus) Selection.AutoFocus(profit);
+    }
+
+    private static string Spent(ForgemagingReceipt ticket) => ticket.Unpriced == 0 ? Money(ticket.KnownCost)
+        : ticket.Count == ticket.Unpriced ? "—" : "≥ " + Money(ticket.KnownCost);
+
     private void ReadFm()
     {
-        var view=fm.View(ActiveGameServer);
-        if(!view.CanTrack || view.Session is not { } session){_modules.TryRemove(WorkspaceOverlayKind.Forgemaging,out _);return;}
-        var signature=$"{_fmPrepareCrushing}:{view.StockKey}:{session.LastObservedRollAtUtc:O}:{session.Attempts.Count}:{session.Sink}:{session.Budget}:{view.Crushing?.CoefficientPercent}:"+
-            string.Join(';',view.Runes.Select(r=>$"{r.Id}:{r.UnitPrice}"))+string.Join(';',session.Lines.Select(l=>$"{l.Characteristic}:{l.Current}:{l.Target}"));
-        if(signature==_fmSignature)return;_fmSignature=signature;
-        var estimate=ForgemagingCrushAssessment.EstimateRoll(session.Level,session.Lines,view.Runes,view.Crushing);
-        var card=new OverlayActionCard(session.ItemName,$"Niv. {session.Level}",
-            [new("Dépensé",Money(session.KnownSpent)),new("Reliquat",session.Sink?.ToString("N1")??"—"),new("Brisage estimé",Money(estimate.Best?.Value))],[])
-        {Key=view.StockKey,ItemId=session.ItemId,IconId=view.EquipmentIconId,Forgemaging=new(session,view.Runes)};
-        _modules[WorkspaceOverlayKind.Forgemaging]=new("Forgemagie",[card],"","forgemagie");
+        var view = fm.View(ActiveGameServer);
+        if (!view.CanTrack || view.Session is not { } session)
+        {
+            _fmPlan = null;
+            if (view.LastSession is { } last && view.StockKey is { } keyLast)
+            {
+                if (_modules.TryGetValue(WorkspaceOverlayKind.Forgemaging, out var previous) &&
+                    previous.Cards.FirstOrDefault() is { Forgemaging: { } live } prior && prior.Key == keyLast &&
+                    live.Session.LastObservedRollAtUtc == last.LastObservedRollAtUtc)
+                {
+                    if (!live.Paused)
+                        _modules[WorkspaceOverlayKind.Forgemaging] = new("Forgemagie",
+                            [prior with { Forgemaging = live with { Paused = true, Advice = null } }], "", "forgemagie");
+                    return;
+                }
+                var frozen = new OverlayActionCard(last.ItemName, $"Niv. {last.Level}",
+                    [new("Dépensé", Spent(last.Receipt)), new("Reliquat", last.Sink?.ToString("N1") ?? "—")], [])
+                {
+                    Key = keyLast, ItemId = last.ItemId, IconId = view.EquipmentIconId,
+                    Forgemaging = new(last, []) { Paused = true }
+                };
+                _modules[WorkspaceOverlayKind.Forgemaging] = new("Forgemagie", [frozen], "", "forgemagie");
+                return;
+            }
+            _modules.TryRemove(WorkspaceOverlayKind.Forgemaging, out _);
+            return;
+        }
+        // Import a choice made on this exact owned copy before it entered
+        // the workshop. An explicit switch back to Auto must remain possible.
+        if (_fmPlan is null && view.CrushFocus is null && Selection.ManualFocus &&
+            view.StockKey is { } key && key == _instanceIdentity &&
+            Profitability is { } selected && selected.FocusId == _selectionFocusId &&
+            selected.Item.DofusDbId == session.ItemId)
+        {
+            fm.ChooseCrushingFocus(key, new(Selection.Focus));
+            if (fm.View(ActiveGameServer).CrushFocus is not null) return;
+        }
+        if (view.Preparation is not { } plan || ReferenceEquals(_fmPlan, plan)) return;
+        _fmPlan = plan;
+        ApplyWorkshopChoice(view);
+        var table = new OverlayForgemagingTable(session, view.Runes, plan, view.CrushFocus);
+        var card = new OverlayActionCard(session.ItemName, $"Niv. {session.Level}",
+            [new("Dépensé", Spent(table.Receipt)), new("Reliquat", session.Sink?.ToString("N1") ?? "—"),
+             new("Brisage estimé", Money(plan.Current?.Value))], [])
+        {
+            Key = view.StockKey, ItemId = session.ItemId, IconId = view.EquipmentIconId,
+            Forgemaging = table
+        };
+        _modules[WorkspaceOverlayKind.Forgemaging] = new("Forgemagie", [card], "", "forgemagie");
     }
     public Task AddFmExtraAsync(string? recording, Characteristic stat) => fm.AddExtraLineAsync(recording, stat);
     public Task RemoveFmExtraAsync(string? recording, Characteristic stat) => fm.RemoveGoalLineAsync(recording, stat);
@@ -282,43 +346,49 @@ public sealed partial class OverlayWorkspaceService
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){logger.LogDebug(ex,"Overlay journal unavailable");}
         _modules[WorkspaceOverlayKind.Journey]=new("Parcours",cards,"Choisissez un objectif dans BestCrush.","routine");
     }
-    public void PublishCrush(CrushSessionSnapshot snapshot,string title,string server)
+    public void PublishCrush(CrushSessionSnapshot snapshot, string title, string server)
     {
-        if(snapshot.NetworkCrushCount==0 || _replayingCrush)return;
-        if(_currentCrush is { } current && current.ServerName==server)
+        if (snapshot.NetworkCrushCount == 0 || _replayingCrush) return;
+        var current = _currentCrush;
+        if (current is not null && current.ServerName != server) return;
+        var runes = snapshot.Runes.Select(r => new CrushHistoryRuneWriteModel(r.DofusDbId, r.Name, r.Quantity, r.Value,
+            r.Lots.Select(l => new CrushHistoryRuneLotWriteModel(l.Count, l.LotQuantity, l.LotPrice,
+                l.IsEstimated, l.PriceSource, l.PriceObservedAtUtc)).ToArray())).ToArray();
+        var live = new CrushHistorySessionWriteModel(server, current?.StartedAtUtc ?? DateTime.UtcNow,
+            current?.CompletedAtUtc ?? DateTime.UtcNow, snapshot.TotalValue, snapshot.DiscountPercent,
+            snapshot.DiscountedTotalValue, current?.Equipments ?? [], runes);
+        _currentCrush = live;
+        _modules[WorkspaceOverlayKind.Crush] = CrushOverlayPresentation.Build(live, title);
+        Notify();
+    }
+
+    public void PublishCrushHistory(CrushHistorySessionWriteModel session, bool show = true)
+    {
+        if (_replayingCrush && !show) return;
+        if (!show)
         {
-            var repriced=current with {TotalValue=snapshot.TotalValue,DiscountedTotalValue=snapshot.DiscountedTotalValue,
-                Runes=current.Runes.Select(r=>snapshot.Runes.FirstOrDefault(n=>n.Name==r.RuneName) is { } live?r with {Value=live.Value}:r).ToArray()};
-            PublishCrushHistory(repriced,show:false);return;
+            // The async assessment can finish after a price update. Only merge the
+            // per-copy assessment, leaving the live valuation and saved record separate.
+            if (_currentCrush is { } live && live.ServerName == session.ServerName &&
+                live.StartedAtUtc == session.StartedAtUtc && live.CompletedAtUtc == session.CompletedAtUtc)
+                session = live with { Equipments = session.Equipments };
+            _currentCrush = session;
         }
-        var lines=snapshot.Runes.Select(r=>new OverlayPriceLine(r.Name,r.Quantity,r.Value,r.Quantity>0?r.Value/r.Quantity:null)).ToArray();
-        _modules[WorkspaceOverlayKind.Crush]=new("Résultat du concassage",[new(title,$"{snapshot.NetworkCrushCount} objet(s) · {server}",
-            [],lines){Crush=new(null,null,null,snapshot.DiscountedTotalValue)}],"","concassage");Notify();
+        _modules[WorkspaceOverlayKind.Crush] = CrushOverlayPresentation.Build(session);
+        Notify();
+        if (show) ShowRequested?.Invoke(WorkspaceOverlayKind.Crush);
     }
-    public void PublishCrushHistory(CrushHistorySessionWriteModel session,bool show=true)
-    {
-        if(_replayingCrush && !show)return;
-        if(!show)_currentCrush=session;
-        var results=session.Equipments.Select(e=>e.Comparison).ToArray();
-        double? purchase=results.Length>0 && results.All(c=>(c?.RecordedAcquisitionCost??c?.EstimatedCraftCost) is not null)
-            ? results.Sum(c=>(double)(c!.RecordedAcquisitionCost??c.EstimatedCraftCost)!.Value):null;
-        double? fm=results.Length>0 && results.All(c=>c?.UnpricedFmRunes==0)
-            ? results.Sum(c=>c!.KnownFmCost):null;
-        bool estimatedPrice=results.Any(c=>c?.RecordedAcquisitionCost is null && c?.EstimatedCraftCost is not null);
-        double? estimate=results.Length>0 && results.All(c=>c?.EstimatedValue is not null)?results.Sum(c=>c!.EstimatedValue):null;
-        var lines=session.Runes.Select(r=>new OverlayPriceLine(r.RuneName,r.Quantity,r.Value,r.Quantity>0?r.Value/r.Quantity:null)).ToArray();
-        _modules[WorkspaceOverlayKind.Crush]=new("Résultat du concassage",[new(string.Join(" · ",session.Equipments.Select(e=>e.EquipmentName)),
-            session.CompletedAtUtc.ToLocalTime().ToString("dd/MM HH:mm")+" · "+session.ServerName,[],lines)
-            {Crush=new(purchase,fm,estimate,session.DiscountedTotalValue,estimatedPrice)}],"","concassage");Notify();
-        if(show)ShowRequested?.Invoke(WorkspaceOverlayKind.Crush);
-    }
+
     public void RecallCrush(CrushHistorySession session)
     {
-        _replayingCrush=true;
-        PublishCrushHistory(new(session.ServerName,session.StartedAtUtc,session.CompletedAtUtc,
-        session.TotalValue,session.DiscountPercent,session.DiscountedTotalValue,
-        session.Equipments.Select(e=>new CrushHistoryEquipmentWriteModel(e.DofusDbId,e.EquipmentName,e.CoefficientPercent,e.CoefficientSource,e.RowY){Comparison=e.ReadComparison()}).ToArray(),
-        session.Runes.Select(r=>new CrushHistoryRuneWriteModel(r.DofusDbId,r.RuneName,r.Quantity,r.Value,[])).ToArray()));
+        _replayingCrush = true;
+        PublishCrushHistory(new(session.ServerName, session.StartedAtUtc, session.CompletedAtUtc,
+            session.TotalValue, session.DiscountPercent, session.DiscountedTotalValue,
+            session.Equipments.Select(e => new CrushHistoryEquipmentWriteModel(e.DofusDbId, e.EquipmentName,
+                e.CoefficientPercent, e.CoefficientSource, e.RowY) { Comparison = e.ReadComparison() }).ToArray(),
+            session.Runes.Select(r => new CrushHistoryRuneWriteModel(r.DofusDbId, r.RuneName, r.Quantity, r.Value,
+                r.Lots.Select(l => new CrushHistoryRuneLotWriteModel(l.Count, l.LotQuantity, l.LotPrice,
+                    l.IsEstimated, l.PriceSource, l.PriceObservedAtUtc)).ToArray())).ToArray()));
     }
     private static string Money(double? value)=>value is { } v?$"{v:N0} K":"—";
     private static string Countdown(TimeSpan value)=>value<=TimeSpan.Zero?"Maintenant":value.TotalHours>=1?$"{(int)value.TotalHours} h {value.Minutes:00}":$"{value.Minutes} min {value.Seconds:00} s";

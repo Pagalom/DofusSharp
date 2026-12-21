@@ -56,8 +56,8 @@
             <RowContent Context="pageRows">
         <div class="table-responsive data-grid-scroll">
 
-            <table class="table table-dark table-striped table-hover align-middle data-grid" style="min-width:990px">
-                <colgroup><col style="width:340px" /><col style="width:80px" /><col style="width:160px" /><col style="width:220px" /><col style="width:190px" /></colgroup>
+            <table class="table table-dark table-striped table-hover align-middle data-grid" style="min-width:1140px">
+                <colgroup><col style="width:340px" /><col style="width:80px" /><col style="width:160px" /><col style="width:220px" /><col style="width:150px" /><col style="width:190px" /></colgroup>
 
                 <thead>
                     <tr>
@@ -65,6 +65,7 @@
                         <SortableHeader State="_tableSort" Column="Level" Changed="SortChanged">Niveau</SortableHeader>
                         <SortableHeader State="_tableSort" Column="Type" Changed="SortChanged">Type</SortableHeader>
                         <SortableHeader State="_tableSort" Column="Coefficient" Changed="SortChanged">Coefficient (%)</SortableHeader>
+                        <SortableHeader State="_tableSort" Column="Multiplier" Changed="SortChanged">Multiplicateur</SortableHeader>
                         <SortableHeader State="_tableSort" Column="History" Changed="SortChanged">Historique</SortableHeader>
                     </tr>
                 </thead>
@@ -97,7 +98,7 @@
 
                             <td>
                                 <SourceValueInput ObjectType="MarketObjectType.Equipment" Kind="DataValueKind.CrushingCoefficient" ServerName="@ServerName" ItemId="row.DofusDbId" Quantity="0"
-                                    Value="@row.CoefficientPercent"
+                                    Value="@(CrushingCoefficient.IsUnknown(row.CoefficientPercent, row.Source) ? null : row.CoefficientPercent)"
                                     Min="0.01"
                                     Step="0.01"
                                     SourceLetter="@GetSourceLetter(row.Source)"
@@ -105,6 +106,7 @@
                                     Tooltip="@BuildTooltip(row)"
                                     OnChange="e => SaveCoefficientAsync(row, e)" />
                             </td>
+                            <td><CrushMultiplier Level="row.Level" Percent="row.CoefficientPercent" Source="row.Source" /></td>
                             <td><DataHistoryButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment" ItemId="row.DofusDbId" Name="@row.Name" RecordedAtUtc="row.LastRecordedAt" DataKind="ItemHistoryDataKind.Coefficient" /></td>
                         </tr>
                     }
@@ -146,7 +148,8 @@
         "Name"=>row.Name,
         "Level"=>row.Level,
         "Type"=>row.Type,
-        "Coefficient"=>row.CoefficientPercent??100,
+        "Coefficient"=>CrushingCoefficient.Percent(row.CoefficientPercent, row.Source),
+        "Multiplier"=>row.Level > 0 ? CrushingCoefficient.Multiplier(row.Level, row.CoefficientPercent, row.Source) : null,
         "History"=>row.LastRecordedAt,
         _=>row.Name
     };

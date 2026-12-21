@@ -30,12 +30,20 @@
         }
         else
         {
-        <p class="small text-secondary" role="status">@(_view?.Status ?? "Le suivi en jeu n’est pas disponible.")</p>
+        @if (_view is null || !string.IsNullOrWhiteSpace(_view.Status))
+        {
+            <p class="small text-secondary" role="status">@(_view?.Status ?? "Le suivi en jeu n’est pas disponible.")</p>
+        }
         @if (Busy && _session is null) { <div role="status" class="my-3"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Chargement de l’équipement et des prix…</div> }
         @if (_saveError is not null) { <p class="alert alert-warning" role="alert">@_saveError</p> }
-        @if (_session is { } session)
+        @if ((_session ?? _view?.LastSession) is { } session)
         {
-            var history = _latestFirst ? session.Attempts.AsEnumerable().Reverse() : session.Attempts;
+            var paused = _session is null;
+            var multiplierPlan = paused ? null : _view?.Preparation;
+            var receipt = session.Receipt;
+            var visits = session.Attempts.GroupBy(a => a.Visit).Reverse().ToArray();
+            var attemptsShown = session.Attempts.Where(a => _visit == "" || a.Visit == _visit).ToArray();
+            var history = _latestFirst ? attemptsShown.Reverse() : attemptsShown.AsEnumerable();
             var lastChanges = session.Attempts.LastOrDefault() is { } latest ? Deltas(latest).ToDictionary(d => d.Stat, d => d.Delta) : new Dictionary<Characteristic, int>();
             IEnumerable<ForgemagingLine> shownLines = session.Lines;
             if (_crushPlan?.Next is { } proposed && session.Lines.All(line => line.Characteristic != proposed.Rune.Characteristic))
@@ -46,8 +54,11 @@
                         <MarketItemPicture IconId="@_view?.EquipmentIconId" />
                         <div>
                             <h2>@session.ItemName</h2>
-                            <div class="fm-muted">Niv. @session.Level · Jet reçu de Dofus</div>
-                            <div class="fm-muted">Dépensé <strong class="fm-spent">@Money(session.KnownSpent)</strong></div>
+                            <div class="fm-muted">Niv. @session.Level
+                                @if (paused) { <i class="bi bi-pause-circle" title="Dernière FM"></i> }
+                                else { <text> · </text><CrushMultiplier Level="session.Level" Percent="_view?.Crushing?.CoefficientPercent" Source="_view?.Crushing?.Source" IncludePercent="true" /> }
+                            </div>
+                            <div class="fm-muted">Dépensé <strong class="fm-spent">@(receipt.Unpriced == 0 ? Money(receipt.KnownCost) : receipt.Unpriced == receipt.Count ? "—" : "≥ " + Money(receipt.KnownCost))</strong></div>
                             @if (session.UnpricedAttempts > 0)
                             {
                                 <div class="fm-warning">@session.UnpricedAttempts tentative(s) sans prix</div>
@@ -57,59 +68,91 @@
                     <div class="fm-header-actions">
                         <label class="fm-budget">Budget
                             <span class="fm-number"><input class="form-control form-control-sm" type="number" min="0" step="1" placeholder="Sans limite"
-                                @bind="session.Budget" @bind:after="EditedAsync" disabled="@Busy" /><span>K</span></span>
+                                @bind="session.Budget" @bind:after="EditedAsync" disabled="@(Busy || paused)" /><span>K</span></span>
                         </label>
                         <a class="fm-tool fm-crushing-link" href="@CrushingLink(session)">
                             Voir brisage <i class="bi bi-chevron-right" aria-hidden="true"></i>
                         </a>
                     </div>
                 </header>
-                @if (session.Budget is { } cap && session.KnownSpent >= cap)
+                @if (!paused)
+                {
+                @if (session.Budget is { } cap && receipt.KnownCost >= cap)
                 {
                     <p class="fm-warning" role="status">Budget atteint.</p>
                 }
                 else if (session.Budget is { } budget)
                 {
-                    <p class="fm-budget-left">Budget restant : @Money(budget - session.KnownSpent)@(session.UnpricedAttempts > 0 ? " au maximum" : "")</p>
+                    <p class="fm-budget-left">Budget restant : @Money(budget - receipt.KnownCost)@(session.UnpricedAttempts > 0 ? " au maximum" : "")</p>
                 }
                 <div class="fm-intent" role="group" aria-label="Objectif de la FM">
                     <label><input type="radio" name="fm-intent" checked="@(!_prepareCrushing)" @onchange="() => { _prepareCrushing = false; Recalculate(); }" /> Atteindre un jet</label>
                     <label><input type="radio" name="fm-intent" checked="@_prepareCrushing" @onchange="() => { _prepareCrushing = true; Recalculate(); }" /> Préparer un concassage</label>
                 </div>
-                <div class="fm-columns">
+                @if (_prepareCrushing && _crushPlan is { } plan)
+                {
+                    <FmCrushingAdvice Session="session" Plan="plan" Choice="_view?.CrushFocus" ChoiceChanged="SelectCrushFocus" />
+                }
+                }
+                <div class="fm-columns @(paused ? "paused" : null)">
                     <aside class="fm-history" aria-label="Historique des tentatives">
                         <div class="fm-history-heading">
-                            <h3>Historique</h3>
+                            <button type="button" class="fm-tab" aria-pressed="@(!_ticket ? "true" : "false")" @onclick="() => _ticket = false">Historique</button>
+                            <button type="button" class="fm-tab" aria-pressed="@(_ticket ? "true" : "false")" @onclick="() => _ticket = true">Ticket</button>
+                            @if (!_ticket)
+                            {
                             <button type="button" class="fm-tool fm-history-sort" disabled="@(session.Attempts.Count < 2)" @onclick="() => _latestFirst = !_latestFirst"
                                 aria-label="@(_latestFirst ? "Afficher les plus anciennes d’abord" : "Afficher les plus récentes d’abord")"
                                 title="@(_latestFirst ? "Plus récentes d’abord" : "Plus anciennes d’abord")">
                                 <i class="bi @(_latestFirst ? "bi-arrow-down" : "bi-arrow-up")" aria-hidden="true"></i>
                             </button>
-                        </div>
-                        <div class="fm-history-summary">
-                            <span>@session.Attempts.Count @(session.Attempts.Count == 1 ? "tentative" : "tentatives")</span>
-                            @foreach (var outcome in DisplayedOutcomes)
-                            {
-                                <strong class="@OutcomeClass(outcome)" title="@OutcomeName(outcome)">@session.Attempts.Count(a => a.Outcome == outcome) @OutcomeCode(outcome)</strong>
                             }
                         </div>
-                        @if (session.Attempts.Count == 0)
+                        @if (_ticket)
+                        {
+                            <FmReceiptView Receipt="receipt" />
+                        }
+                        else
+                        {
+                        @if (visits.Length > 1 || visits.Length == 1 && (visits[0].Key != _lastVisit || _visit == ""))
+                        {
+                            <select class="form-select form-select-sm mt-2" aria-label="Passage en atelier" @bind="_visit">
+                                <option value="">Tous les passages</option>
+                                @if (_lastVisit is not null && visits.All(v => v.Key != _lastVisit))
+                                {
+                                    <option value="@_lastVisit">Passage actuel</option>
+                                }
+                                @for (int index = 0; index < visits.Length; index++)
+                                {
+                                    var visit = visits[index];
+                                    <option value="@visit.Key">@(visit.Key == "legacy" ? "Ancien historique" : $"#{visits.Length - index} · {visit.First().AtUtc.ToLocalTime():dd/MM HH:mm:ss}")</option>
+                                }
+                            </select>
+                        }
+                        <div class="fm-history-summary">
+                            <span>@attemptsShown.Length @(attemptsShown.Length == 1 ? "tentative" : "tentatives")</span>
+                            @foreach (var outcome in DisplayedOutcomes)
+                            {
+                                <strong class="@OutcomeClass(outcome)" title="@OutcomeName(outcome)">@attemptsShown.Count(a => a.Outcome == outcome) @OutcomeCode(outcome)</strong>
+                            }
+                        </div>
+                        @if (attemptsShown.Length == 0)
                         {
                             <p class="fm-muted">Aucune tentative enregistrée.</p>
                         }
                         else
                         {
-                            <PagedDataTable TItem="ForgemagingAttempt" Items="history" PageSize="20" ResetKey="@($"{ServerName}|{session.ItemId}|{session.GameRecordingId}|{session.Attempts.Count}|{_latestFirst}")">
+                            <PagedDataTable TItem="ForgemagingAttempt" Items="history" PageSize="20" ResetKey="@($"{ServerName}|{session.ItemId}|{session.GameRecordingId}|{_visit}|{session.Attempts.Count}|{_latestFirst}")">
                                 <RowContent Context="attempts">
                                     <ul class="fm-history-list" tabindex="0" aria-label="Résultats des tentatives">
                                         @foreach (var attempt in attempts)
                                         {
                                             var deltas = Deltas(attempt).ToArray();
-                                            <li class="fm-attempt @OutcomeClass(attempt.Outcome)">
+                                            <li @key="attempt" class="fm-attempt @OutcomeClass(attempt.Outcome)">
                                                 <div class="fm-attempt-heading" title="@($"{attempt.AtUtc.ToLocalTime():dd/MM HH:mm:ss} · {(attempt.FromGame ? "Reçu du jeu" : "Saisie manuelle")}")">
                                                     <strong class="fm-outcome-code" title="@OutcomeName(attempt.Outcome)" aria-label="@OutcomeName(attempt.Outcome)">@OutcomeCode(attempt.Outcome)</strong>
                                                     <img src="@RuneImage(attempt.Rune)" alt="" width="22" height="22" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
-                                                    <span>@attempt.Rune.Name@(attempt.RuneCount > 1 ? $" × {attempt.RuneCount}" : "")</span>
+                                                    <span>@attempt.Rune.Name@(attempt.RuneCount > 1 ? $" × {attempt.RuneCount}" : "")@if (attempt.Signature is { } signature){<text> + @signature.Name</text>}</span>
                                                 </div>
                                                 @foreach (var delta in deltas)
                                                 {
@@ -117,7 +160,7 @@
                                                 }
                                                 @if (deltas.Length == 0) { <div class="fm-attempt-note">@(attempt.Outcome is ForgemagingOutcome.Failure or ForgemagingOutcome.Unconfirmed ? OutcomeName(attempt.Outcome) : "Jet inchangé")</div> }
                                                 <div class="fm-attempt-note">
-                                                    <span>@Money(attempt.Rune.UnitPrice * attempt.RuneCount)</span>
+                                                    <span>@Money(attempt.Cost)</span>
                                                     @if (attempt.SinkAfter is { } remainder) { <span title="Reliquat après la tentative">Reliquat @remainder.ToString("0.##")</span> }
                                                 </div>
                                             </li>
@@ -126,7 +169,10 @@
                                 </RowContent>
                             </PagedDataTable>
                         }
+                        }
                     </aside>
+                    @if (!paused)
+                    {
                     <div class="fm-roll">
                         <div class="fm-toolbar">
                             @if (!_prepareCrushing)
@@ -177,7 +223,8 @@
                                                 <td class="fm-rune-cell">
                                                     @foreach (var rune in lineRunes[tier])
                                                     {
-                                                        var odds = _validation is null ? ForgemagingPlanner.Evaluate(session.Level, session.Lines, rune) : null;
+                                                        var odds = _validation is null ? _crushPlan?.OddsByRune?.GetValueOrDefault(rune.Id)
+                                                            ?? ForgemagingPlanner.Evaluate(session.Level, session.Lines, rune) : null;
                                                         bool recommended = (_prepareCrushing ? _crushPlan?.Next?.Rune.Id : _coaching.Next?.Advice.Rune.Id) == rune.Id;
                                                         var tooltip = $"{rune.Name} · +{rune.Gain} {StatName(rune.Characteristic)}";
                                                         <span class="fm-rune-tile @(recommended ? "fm-rune-recommended" : null)" tabindex="0"
@@ -186,6 +233,11 @@
                                                             <span class="fm-rune">
                                                                 <img src="@RuneImage(rune)" alt="" width="24" height="24" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
                                                                 <span class="@($"fm-odds {OutcomeClass(_shownOdds)}")">@(odds is { Blocked: null } ? $"{OddsPercentage(odds):0.#} %" : "—")</span>
+                                                                @if (!paused)
+                                                                {
+                                                                    <small><CrushMultiplier Level="session.Level" Percent="_view?.Crushing?.CoefficientPercent" Source="_view?.Crushing?.Source"
+                                                                        Stat="rune.Characteristic" Focus="@(multiplierPlan?.FocusForRune(rune.Id, _view?.CrushFocus))" /></small>
+                                                                }
                                                             </span>
                                                         </span>
                                                     }
@@ -207,40 +259,10 @@
                             </div>
                         </div>
                     </div>
+                    }
                 </div>
             </section>
-            @if (_prepareCrushing && _crushPlan is { } plan)
-            {
-                <section class="fm-card fm-next my-3" aria-label="Préparation au concassage">
-                    <h3>Prochaine étape</h3>
-                    @if (plan.Next is { } step)
-                    {
-                        <div class="fm-next-action">
-                            <img src="@RuneImage(step.Rune)" alt="" width="28" height="28" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
-                            <strong>@step.Rune.Name</strong>
-                            <span class="fm-muted">@Money(step.Rune.UnitPrice) par tentative · @step.Odds.Critical.ToString("N1") % de succès critique estimé</span>
-                        </div>
-                        <div class="fm-crush-values">
-                            <div><span>Concassage actuel</span><strong>@Money(plan.Current!.Value)</strong><span class="small">@FocusName(plan.Current)</span></div>
-                            <div><span>Après un succès critique</span><strong>@Money(step.OnCriticalSuccess.Value)</strong><span class="small">@FocusName(step.OnCriticalSuccess)</span></div>
-                            <div><span>Gain net estimé par tentative</span><strong>+@Money(step.EstimatedNetGain)</strong></div>
-                        </div>
-                        <p class="small mt-3 mb-0">@(step.CoveredBySink
-                            ? "Le calcul suppose que le reliquat couvre le poids de la rune pour les résultats sans succès critique."
-                            : "Le calcul prend l’hypothèse défavorable d’une perte de la valeur actuelle du jet en cas de résultat sans succès critique.") Le conseil est recalculé après chaque tentative.</p>
-                    }
-                    else
-                    {
-                        <p class="mt-2 mb-1">@plan.StopReason</p>
-                        @if (plan.Current is { } current)
-                        {
-                            <p class="small fm-muted mb-1">Concassage actuel · @Money(current.Value) · @FocusName(current)</p>
-                        }
-                    }
-                    @foreach (var notice in plan.Notices) { <p class="small text-warning mt-2 mb-0">@notice</p> }
-                </section>
-            }
-            else if (_validation is null && !Complete)
+            @if (!paused && !_prepareCrushing && _validation is null && !Complete)
             {
                 <section class="fm-card fm-next my-3" aria-label="Conseil adaptatif">
                     <h3>Prochaine étape</h3>
@@ -257,8 +279,8 @@
                     @foreach (var notice in _coaching.Notices) { <p class="small text-secondary mt-2 mb-0">@notice</p> }
                 </section>
             }
-            else if (_validation is not null) { <p class="alert alert-info mt-3">@_validation</p> }
-            else if (Complete) { <p class="alert alert-success mt-3">Le jet actuel atteint tous vos objectifs.</p> }
+            else if (!paused && !_prepareCrushing && _validation is not null) { <p class="alert alert-info mt-3">@_validation</p> }
+            else if (!paused && !_prepareCrushing && Complete) { <p class="alert alert-success mt-3">Le jet actuel atteint tous vos objectifs.</p> }
         }
         }
     }

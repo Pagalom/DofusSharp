@@ -15,6 +15,7 @@ internal static class MarketPriceCalculator
         if (!double.IsFinite(quantity) || quantity >= (double)long.MaxValue)
             return null;
 
+        if (observations is RunePriceBook book) return book.Quote(dofusDbId)?.Value(quantity);
         var prices = observations.Values.Where(lot => lot.DofusDbId == dofusDbId &&
                 lot.Quantity > 0 && lot.Price > 0 && !lot.IsCleared)
             .OrderByDescending(lot => lot.Price).ThenByDescending(lot => lot.Quantity).ToArray();
@@ -22,13 +23,7 @@ internal static class MarketPriceCalculator
             return null;
 
         if (prices[0].ObjectType == MarketObjectType.Rune)
-        {
-            var reference = RuneMarketRanking.Reference(prices);
-            return reference is null ? null : new MarketValueResult(
-                quantity * ((double)reference.Price / reference.Quantity),
-                quantity % reference.Quantity != 0, [reference])
-            { UnitValuation = new(quantity, reference) };
-        }
+            return RuneMarketRanking.Quote(dofusDbId, observations)?.Value(quantity);
 
         long remaining = (long)Math.Floor(quantity);
         double fraction = quantity - remaining;

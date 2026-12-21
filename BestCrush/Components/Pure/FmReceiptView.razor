@@ -1,0 +1,44 @@
+@using BestCrush.Domain.Models
+@using BestCrush.Components.Pages
+
+@if (Receipt.Count > 0)
+{
+    <div class="fm-receipt" role="region" aria-label="Ticket de forgemagie" tabindex="0">
+        <table>
+            <thead><tr><th>Rune</th><th>Qté</th><th title="Prix unitaire moyen">K/u</th><th>Total</th></tr></thead>
+            <tbody>
+            @foreach (var line in Receipt.Lines)
+            {
+                <tr title="@Detail(line)">
+                    <td><div>
+                        <img src="@(line.IconId is > 0 ? $"img/runes/{line.IconId}.png" : "img/runes/unknown.svg")"
+                             width="19" height="19" alt="" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
+                        <span>@(line.Name.StartsWith("Rune ", StringComparison.OrdinalIgnoreCase) ? line.Name[5..] : line.Name)</span>
+                    </div></td>
+                    <td>@line.Count.ToString("N0")</td>
+                    <td>@(line.UnitPrice?.ToString("#,0.##") ?? "—")</td>
+                    <td>@Amount(line.KnownCost, line.Unpriced, line.Count)</td>
+                </tr>
+            }
+            </tbody>
+            <tfoot><tr title="@(Receipt.Unpriced > 0 ? $"{Receipt.Unpriced} sans prix" : null)">
+                <th>Total</th><th>@Receipt.Count.ToString("N0")</th>
+                <th colspan="2">@Amount(Receipt.KnownCost, Receipt.Unpriced, Receipt.Count)</th>
+            </tr></tfoot>
+        </table>
+    </div>
+}
+else
+{
+    <div class="fm-empty">0 K</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ForgemagingReceipt Receipt { get; set; } = ForgemagingReceipt.Empty;
+    private static string Amount(double cost, int missing, int count) =>
+        missing == count ? "—" : $"{(missing > 0 ? "≥ " : "")}{cost:#,0.##} K";
+    private static string Detail(ForgemagingReceiptLine line) =>
+        line.Name + "\n" + string.Join(" · ", line.Outcomes.OrderBy(k => k.Key).Select(k =>
+            $"{ForgemagingWorkspace.OutcomeName(k.Key)} × {k.Value}")) +
+        (line.Unpriced > 0 ? $"\n{line.Unpriced} sans prix" : "");
+}

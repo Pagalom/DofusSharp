@@ -1,5 +1,15 @@
 .popup-shell .overlay-titlebar{height:36px;min-height:36px;padding:0 10px}
 .popup-shell .overlay-body{padding:10px 12px}
+.overlay-body.crush-body{min-height:0;padding:10px 12px;container-type:inline-size}
 .popup-shell .runes-table td{padding-top:7px;padding-bottom:7px}
 .popup-shell .runes-table th{padding-bottom:8px;top:-10px}
 .popup-shell .runes-table .value-button{padding:4px}
+
+.fm-view-switch { display:flex; gap:12px; margin:5px 0; }
+.fm-view-switch button { padding:4px 2px; color:var(--muted); border-bottom:2px solid transparent; }
+.fm-view-switch button[aria-pressed=true] { color:var(--gold); border-color:currentColor; font-weight:600; }
+.fm-live-ticket { --ticket-height:max(8rem,calc(100vh - 315px)); width:100%; max-width:284px; min-width:0; }
+.fm-live-ticket ::deep th, .fm-live-ticket ::deep td { padding:.36em .54em; }
+.fm-fold { --ticket-height:40vh; min-width:0; }
+.fm-fold summary { cursor:pointer; }
+.fm-fold summary:hover { color:var(--gold); }

@@ -59,10 +59,10 @@ public sealed class OverlayEquipmentSearchTest
         await data.PrepareEquipmentSearchAsync();data.EquipmentSearch.Apply();Assert.Single(data.EquipmentSearch.Results);
         data.PublishEquipmentSearchCatalogue([Item(2,"Ajout ultérieur",1,EquipmentType.Ring)]);Assert.Equal(2,data.EquipmentSearch.Results.Count);
     }
-    [Fact] public async Task SearchFocusUsesFullEquipmentAverageEvenWithConservativeSettings()
+    [Fact] public async Task SearchFollowsSharedPresetAndKeepsFractionalRollOnRefresh()
     {
         using var database=new TestDatabase();using var db=database.CreateContext();
-        var item=Item(1,"Anneau",100,EquipmentType.Ring,(Characteristic.Strength,10,30));db.Equipments.Add(item);
+        var item=Item(1,"Anneau",100,EquipmentType.Ring,(Characteristic.Strength,10,31));db.Equipments.Add(item);
         db.Runes.Add(new(10){Name="Rune Fo",Characteristic=Characteristic.Strength});
         db.CoefficientObservations.Add(new(){DofusDbId=1,ServerName="Kourial",CoefficientPercent=100,ObservedAtUtc=DateTime.UtcNow,Source=CoefficientSource.InGameAutomatic});await db.SaveChangesAsync();
         var priority=new TestDataPriorityProvider();var prices=new MarketPriceService(db,priority);var settings=new Conservative();
@@ -70,11 +70,92 @@ public sealed class OverlayEquipmentSearchTest
             .AddSingleton(new CoefficientService(db,priority)).AddSingleton(new CraftCostService(prices)).AddSingleton(new CrushService(database))
             .AddSingleton<IBestCrushSettingsProvider>(settings).AddSingleton<EquipmentProfitabilityService>().BuildServiceProvider();
         var data=Data(provider);Assert.True(await data.FocusSearchEquipmentAsync(1));Assert.Null(data.Error);
-        Assert.Equal("Jet moyen",data.Profitability!.RollLabel);Assert.Equal("Kourial",data.Profitability.Server);
-        Assert.Equal(30,Assert.Single(((Equipment)data.Profitability.Item).Characteristics).To);
-        var expected=new CrushService(database).GetCrushResult(new(){{Characteristic.Strength,20}},100,1).Single().Value;
-        Assert.Equal(expected,data.Profitability.Scenario(null)!.Runes.Single().Value,6);
+        Assert.Equal("Kourial", data.Profitability!.Server);
+        Assert.Equal(31, Assert.Single(((Equipment)data.Profitability.Item).Characteristics).To);
+        void Check(string label, double strength)
+        {
+            Assert.Equal(label, data.Profitability!.RollLabel);
+            var expected = new CrushService(database).GetCrushResult(new(){{Characteristic.Strength,strength}},100,1).Single().Value;
+            Assert.Equal(expected, data.Profitability.Scenario(null)!.Runes.Single().Value, 6);
+        }
+        Check("Jet minimum", 10);
+        await data.SelectSimulationAsync("Kourial", 1, new(CrushYieldEstimationMode.Average));
+        await data.RefreshAsync();
+        Check("Jet moyen", 20.5);
+        Assert.Null(data.SimulationFor("Brial", 1));
+        Assert.Null(data.SimulationFor("Kourial", 2));
+        await data.SelectSimulationAsync("Kourial", 1, new(CrushYieldEstimationMode.Maximum));
+        Check("Jet maximum", 31);
+        data.ResetSimulations();
+        await data.RefreshAsync();
+        Check("Jet minimum", 10);
     }
+    [Fact]
+    public async Task LateStartupUsesViewedMarketForSearchIndicatorsAndConfiguredRollUntilAPlayedServerIsKnown()
+    {
+        using var database = new TestDatabase();
+        using var db = database.CreateContext();
+        db.Equipments.Add(Item(1, "Bottes Vicieuses", 198, EquipmentType.Boots, (Characteristic.Strength, 10, 30)));
+        db.Runes.Add(new(10) { Name = "Rune Fo", Characteristic = Characteristic.Strength });
+        foreach (var (market, price) in new[] { ("Kourial", 12000), ("Brial", 34000) })
+            db.MarketPriceObservations.Add(new() { DofusDbId = 1, ServerName = market, ObjectType = MarketObjectType.Equipment,
+                Quantity = 1, Price = price, Source = MarketPriceSource.InGameAutomatic, ObservedAtUtc = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+
+        var priority = new TestDataPriorityProvider();
+        var pricing = new MarketPriceService(db, priority);
+        using var provider = new ServiceCollection()
+            .AddSingleton<IDbContextFactory<BestCrushDbContext>>(database)
+            .AddSingleton(new ItemsService(db, null!, null!, null!, null!)).AddSingleton(pricing)
+            .AddSingleton(new CoefficientService(db, priority)).AddSingleton(new CraftCostService(pricing))
+            .AddSingleton(new CrushService(database)).AddSingleton<IBestCrushSettingsProvider>(new Conservative())
+            .AddSingleton<EquipmentProfitabilityService>().BuildServiceProvider();
+        var clients = new CurrentDofusClientsState();
+        var window = new DofusClientWindowKey(111, 1111);
+        clients.Update([new(new IntPtr(111), "Alpha - Ecaflip - 3.8.4.9 - Release", "Dofus", 0, 0, 100, 100)
+            { ProcessId = 1111 }], window);
+        var attribution = new WindowServerAttributionState();
+        attribution.Reset(1);
+        var servers = new CurrentServerState(attribution, true);
+        var data = new OverlayWorkspaceService(provider.GetRequiredService<IServiceScopeFactory>(),
+            servers, clients, null!, null!, new(), NullLogger<OverlayWorkspaceService>.Instance);
+        void ContextChanged() => typeof(OverlayWorkspaceService)
+            .GetMethod("ClientChanged", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(data, null);
+        Assert.False(await data.FocusSearchEquipmentAsync(1));
+        servers.SelectServer("Kourial");
+        ContextChanged();
+        await data.PrepareEquipmentSearchAsync();
+        Assert.Null(data.EquipmentSearch.Error);
+        data.EquipmentSearch.Text = "vicieuse";
+        data.EquipmentSearch.Apply();
+        data.PublishEquipmentSearchFilters(analyze: true);
+        Assert.Equal("vicieuse", data.CrushingSearch.ForServer("Kourial")!.Filters.Text);
+        await data.PrepareEquipmentIndicatorsAsync();
+        Assert.Null(data.EquipmentSearch.IndicatorError);
+        Assert.True(data.EquipmentSearch.Indicators[1].Loaded);
+        Assert.True(await data.FocusSearchEquipmentAsync(1));
+        Assert.Null(data.EquipmentSearch.Error);
+        Assert.Equal("Jet minimum", data.Profitability!.RollLabel);
+        Assert.Equal(12000, data.Profitability.Purchase);
+        Assert.Null(servers.GetWindowCaptureLease(window));
+
+        servers.SelectServer("Brial");
+        ContextChanged();
+        Assert.Empty(data.EquipmentSearch.Indicators);
+        Assert.Empty(data.EquipmentSearch.Results);
+        Assert.Null(data.Profitability);
+        Assert.True(await data.FocusSearchEquipmentAsync(1));
+        Assert.Equal(34000, data.Profitability!.Purchase);
+
+        Assert.True(attribution.AssignPlayedServer(clients.SelectedClient!, "Kourial"));
+        ContextChanged();
+        Assert.Equal("Kourial", data.EquipmentSearchServer);
+        Assert.Equal("vicieuse", data.EquipmentSearch.Text);
+        Assert.True(await data.FocusSearchEquipmentAsync(1));
+        Assert.Equal(12000, data.Profitability!.Purchase);
+        Assert.Null(servers.GetWindowCaptureLease(window));
+    }
+
     [Fact] public async Task CompactFiltersUseNamedIconsAndKeepSearchResultsWhenReopened()
     {
         using var bootstrap=new ServiceCollection().BuildServiceProvider();var data=Data(bootstrap);

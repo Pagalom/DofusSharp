@@ -12,6 +12,8 @@ public sealed record OverlayPriceLine(string Name, double? Quantity, double? Tot
 {
     public bool IsStatistic { get; init; }
     public Characteristic? Stat { get; init; }
+    public MarketPriceSource? PriceSource { get; init; }
+    public int? ReferenceLot { get; init; }
     public DateTime? ObservedAtUtc { get; init; }
     public DataFreshness? Freshness { get; init; }
     public string? DisplayValue { get; init; }
@@ -19,14 +21,25 @@ public sealed record OverlayPriceLine(string Name, double? Quantity, double? Tot
     public bool IsDofocus => CoefficientSource == BestCrush.Domain.Models.CoefficientSource.DofocusInitial;
     public bool IsUnknownCoefficient => CoefficientSource == BestCrush.Domain.Models.CoefficientSource.Unknown;
     public string ObservationLabel => IsUnknownCoefficient ? "INCONNUE" : IsDofocus ? "Dofocus" : ObservedAtUtc?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "";
-    public DataFreshness? CurrentFreshness => ObservedAtUtc is { } at ? PetDataFreshness.Price(at,DateTime.UtcNow) : Freshness ?? (Warning ? DataFreshness.Stale : null);
+    public DataFreshness? CurrentFreshness => ObservedAtUtc is { } at ? DataFreshnessEvaluator.MarketPrice(at) : Freshness ?? (Warning ? DataFreshness.Stale : null);
     public bool NeedsUpdate => CurrentFreshness != DataFreshness.Fresh;
 }
 public sealed record OverlayFact(string Label, string Value, string? Tone = null);
 public sealed record OverlayCrushSummary(double? AcquisitionCost, double? FmCost, double? InitialEstimate, double? Gain, bool EstimatedPrice = false)
 {
+    public string CostLabel { get; init; } = EstimatedPrice ? "Craft estimé" : "Achat";
+    public string? CostBreakdown { get; init; }
+    public double? Tax { get; init; }
+    public double TaxPercent { get; init; } = RuneSaleValuation.ListingTaxPercent;
+    public double? Coefficient { get; init; }
+    public ForgemagingReceipt Receipt { get; init; } = ForgemagingReceipt.Empty;
     public double? Price => AcquisitionCost + FmCost;
-    public double? Difference => Gain - InitialEstimate;
+    public double? RecalculatedEstimate { get; init; }
+    public double? Difference => Gain - RecalculatedEstimate;
+    public double? InitialDifference => Gain - InitialEstimate;
+    public CrushEquipmentComparison? Detail { get; init; }
+    public bool LegacyEstimate { get; init; }
+    public bool ReconstructedInitial { get; init; }
     public double? Benefit => Gain - Price;
 }
 public sealed record OverlayActionCard(string Title, string? Subtitle, IReadOnlyList<OverlayFact> Facts,
@@ -44,7 +57,12 @@ public sealed record OverlayActionCard(string Title, string? Subtitle, IReadOnly
     public string? TimerLabel { get; init; }
 }
 public sealed record OverlayMountReading(string Name,PaddockMountReading? Reading,int? Generation,DateTime? Deadline,bool Conditional=false);
-public sealed record OverlayForgemagingTable(ForgemagingSession Session,IReadOnlyList<ForgemagingRune> Runes);
+public sealed record OverlayForgemagingTable(ForgemagingSession Session,IReadOnlyList<ForgemagingRune> Runes,
+    CrushingPreparationPlan? Advice = null, CrushingFocusChoice? Choice = null)
+{
+    public ForgemagingReceipt Receipt { get; } = Session.Receipt;
+    public bool Paused { get; init; }
+}
 public sealed record OverlayGauge(string Name, string Icon, string Tone, int Fuel, int Capacity, bool Active);
 public sealed record OverlayModuleView(string Title, IReadOnlyList<OverlayActionCard> Cards, string Empty,
     string ModuleSlug);
@@ -76,11 +94,14 @@ public sealed record ProfitabilityOverlaySnapshot(IItem Item, string Server, str
     IReadOnlyList<OverlayPriceLine> RuneChecks, double FmCost = 0, bool FmCostKnown = true)
 {
     public Guid FocusId { get; init; }
+    internal string? InstanceKey { get; init; }
     public bool WasCrushed { get; init; }
     public IReadOnlyList<OverlayPriceLine> PurchaseDetails { get; init; } = [];
+    internal double? MarketPurchase { get; init; }
     internal IReadOnlyList<double> PurchaseOffers { get; init; } = [];
+    public ForgemagingReceipt Receipt { get; init; } = ForgemagingReceipt.Empty;
     public bool HasExo { get; init; }
-    public Characteristic? DefaultFocus => HasExo ? null : BestFocus?.FocusedCharacteristic;
+    public Characteristic? DefaultFocus => BestFocus?.FocusedCharacteristic;
     public IEnumerable<OverlayRoute> AvailableRoutes => Enum.GetValues<OverlayRoute>()
         .Where(route => route != OverlayRoute.PurchaseSale || Item is not Equipment);
     public bool ActualRollUnavailable => RollLabel == "Jet réel indisponible";
@@ -90,17 +111,16 @@ public sealed record ProfitabilityOverlaySnapshot(IItem Item, string Server, str
         .Where(line=>line.NeedsUpdate).DistinctBy(line=>line.ItemId).ToArray();
     public EquipmentProfitabilityScenario? BestFocus => Crushing?.Scenarios
         .Where(s => FullyPriced(s))
-        .MaxBy(s => s.EstimatedRuneValue);
+        .OrderByDescending(s => s.AdjustedRuneValue).ThenBy(s => s.FocusedCharacteristic).FirstOrDefault();
     public EquipmentProfitabilityScenario? Scenario(Characteristic? focus) =>
         Crushing?.Scenarios.FirstOrDefault(s => s.FocusedCharacteristic == focus);
-    public static bool FullyPriced(EquipmentProfitabilityScenario scenario) => scenario.Runes.All(r=>
-        r.Value<=0 || scenario.RuneValues.Keys.Any(key=>key.DofusDbId==r.Key.DofusDbId));
-    public double? GrossRuneValue(Characteristic? focus) => Scenario(focus) is { } scenario && FullyPriced(scenario)
-        ? scenario.EstimatedRuneValue : null;
+    public static bool FullyPriced(EquipmentProfitabilityScenario scenario) =>
+        CrushingFocusRules.FullyPriced(scenario.Runes, scenario.RuneValues);
+    public double? NetRuneValue(Characteristic? focus) => Scenario(focus) is { } scenario && FullyPriced(scenario)
+        ? scenario.AdjustedRuneValue : null;
+
     public double? Cost(OverlayRoute route) => route is OverlayRoute.CraftSale or OverlayRoute.CraftCrush ? Craft : Purchase;
-    public double? Revenue(OverlayRoute route, Characteristic? focus) => IsCrushing(route)
-        ? Scenario(focus) is { } scenario && FullyPriced(scenario)
-            ? scenario.AdjustedRuneValue : null : Sale;
+    public double? Revenue(OverlayRoute route, Characteristic? focus) => IsCrushing(route) ? NetRuneValue(focus) : Sale;
     public double? Gain(OverlayRoute route, Characteristic? focus) => Cost(route) is { } cost &&
         Revenue(route, focus) is { } revenue && FmCostKnown
             ? revenue - cost - FmCost : null;
@@ -144,4 +164,5 @@ public sealed class OverlayProfitabilitySelection
     }
     public void SelectRoute(OverlayRoute route) => Route = route;
     public void SelectFocus(Characteristic? focus) { Focus = focus; ManualFocus = true; }
+    internal void AutoFocus(ProfitabilityOverlaySnapshot value) { Focus = value.DefaultFocus; ManualFocus = false; }
 }

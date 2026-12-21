@@ -77,7 +77,8 @@ public class CrushService(
             int itemLevel,
             double coefficient)
     {
-        if (focus == Characteristic.Hunting) return new Dictionary<Rune, double>();
+        if (focus == Characteristic.Hunting || !itemLines.TryGetValue(focus, out var current) || current <= 0)
+            return new Dictionary<Rune, double>();
         using BestCrushDbContext context =
             dbContextFactory
                 .CreateDbContext();

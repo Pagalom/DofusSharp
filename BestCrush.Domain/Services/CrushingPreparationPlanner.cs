@@ -3,87 +3,145 @@ using BestCrush.Domain.Models;
 namespace BestCrush.Domain.Services;
 
 public sealed record CrushingPreparationStep(ForgemagingRune Rune, ForgemagingOdds Odds,
-    ForgemagingCrushValue OnCriticalSuccess, double EstimatedNetGain, bool CoveredBySink);
+    ForgemagingCrushValue OnCriticalSuccess, double EstimatedNetGain, bool CoveredBySink)
+{
+    public double EstimatedLossOnNonCritical { get; init; }
+}
+
+public enum PreparationStatus { Continue, Stop, Budget, Incomplete, InvalidFocus }
 
 public sealed record CrushingPreparationPlan(ForgemagingCrushValue? Current, CrushingPreparationStep? Next,
-    string? StopReason, IReadOnlyList<string> Notices);
+    string? StopReason, IReadOnlyList<string> Notices)
+{
+    public PreparationStatus Status { get; init; }
+    public double? CoefficientPercent { get; init; }
+    public CoefficientSource? Source { get; init; }
+    public bool AssumedCoefficient => CrushingCoefficient.IsUnknown(CoefficientPercent, Source);
+    public IReadOnlyDictionary<long, ForgemagingOdds>? OddsByRune { get; init; }
+
+    public Characteristic? FocusForRune(long runeId, CrushingFocusChoice? choice) =>
+        choice is { } manual ? manual.Stat :
+        Next is { } next && next.Rune.Id == runeId ? next.OnCriticalSuccess.Focus : Current?.Focus;
+}
 
 public static class CrushingPreparationPlanner
 {
+    // Auto compares every (rune, focus) pair against the best immediate sale.
+    // A manual choice constrains both the immediate sale and the next attempt.
     public static CrushingPreparationPlan Plan(ForgemagingSession session, IReadOnlyList<ForgemagingRune> runes,
-        ForgemagingCrushContext? context)
+        ForgemagingCrushContext? context, CrushingFocusChoice? choice = null)
     {
-        if (ForgemagingPlanner.ValidateObservedRoll(session) is { } error) return new(null, null, error, []);
-        var current = ForgemagingCrushAssessment.EstimateRoll(session.Level, session.Lines, runes, context);
-        if (!FullyPriced(current))
-        {
-            var notices = current.Missing.Count > 0 ? current.Missing
-                : ["Certains rendements avec focus ne peuvent pas être valorisés aux prix relevés."];
-            return new(current.Best, null, "Il manque des données pour conseiller une rune.", notices);
-        }
+        Dictionary<long, ForgemagingOdds> oddsByRune = [];
+        CrushingPreparationPlan Halt(PreparationStatus status, string reason, ForgemagingCrushValue? current = null) =>
+            new(current, null, reason, []) { Status = status, CoefficientPercent = context?.CoefficientPercent, Source = context?.Source, OddsByRune = oddsByRune };
 
-        var baseline = current.Best!;
+        if (ForgemagingPlanner.ValidateObservedRoll(session) is { } error)
+            return Halt(PreparationStatus.Incomplete, error);
+        if (choice?.Stat is { } selected && !CrushingFocusRules.IsAvailable(session.Lines, selected))
+            return Halt(PreparationStatus.InvalidFocus, "Focus indisponible");
+
+        var estimate = ForgemagingCrushAssessment.EstimateRoll(session.Level, session.Lines, runes, context);
+        var baseline = choice is { } requested
+            ? estimate.Scenarios.FirstOrDefault(s => s.Focus == requested.Stat)
+            : estimate.Best;
+        if (baseline is null)
+            return Halt(PreparationStatus.Incomplete, "Il manque des données pour conseiller une rune.");
+
         double? remaining = session.Budget - session.KnownSpent;
-        if (remaining is <= 0) return new(baseline, null, "Budget atteint. Conservez le jet actuel.", []);
+        if (remaining is <= 0) return Halt(PreparationStatus.Budget, "Budget atteint", baseline);
         if (remaining.HasValue && session.UnpricedAttempts > 0)
-            return new(baseline, null, "Le coût de certaines tentatives est inconnu. Le budget restant ne peut pas être vérifié.", []);
+            return Halt(PreparationStatus.Incomplete, "Budget restant inconnu", baseline);
 
-        var stats = session.Lines.Select(line => line.Characteristic).ToHashSet();
-        bool existingOverOrExo = ForgemagingPlanner.ExcessWeight(session.Lines) > 0;
-        bool skippedQuotes = false;
-        List<CrushingPreparationStep> candidates = [];
-        foreach (var rune in runes.Where(rune => rune.Gain > 0 &&
-                     (rune.Characteristic != Characteristic.Hunting || stats.Contains(rune.Characteristic))))
+        double coefficient = CrushingCoefficient.Percent(context?.CoefficientPercent, context?.Source) / 100;
+        var lines = session.Lines.ToDictionary(l => l.Characteristic);
+        var units = runes.Where(r => CrushingFocusRules.IsFilterRune(r.Name))
+            .GroupBy(r => r.Characteristic).ToDictionary(g => g.Key, g => context is null ? 0 :
+                RuneMarketRanking.Quote(g.Min(r => r.Id), context.ResalePrices)?.UnitPrice ?? 0);
+
+        bool missing = choice is null && estimate.Missing.Count > 0, overBudget = false, evaluated = false;
+        CrushingPreparationStep? best = null;
+        // An exo need not already be present. Its success odds and limits do
+        // not depend on the crushing focus, so compute them only once.
+        List<(ForgemagingRune Rune, int Before, ForgemagingOdds Odds)> attempts = [];
+        foreach (var rune in runes)
         {
+            var stat = rune.Characteristic;
+            int before = lines.GetValueOrDefault(stat)?.Current ?? 0;
+            if (rune.Gain <= 0 || before + rune.Gain <= 0 || stat == Characteristic.Hunting && !lines.ContainsKey(stat))
+                continue;
             var odds = ForgemagingPlanner.Evaluate(session.Level, session.Lines, rune);
+            oddsByRune[rune.Id] = odds;
             if (odds.Blocked is not null) continue;
             if (rune.UnitPrice is not > 0 || !double.IsFinite(rune.UnitPrice.Value))
             {
-                skippedQuotes = true;
+                missing = true;
                 continue;
             }
-            double price = rune.UnitPrice.Value;
-            if (price > remaining) continue;
-
-            var roll = session.Lines.Select(line => line.Copy()).ToList();
-            var target = roll.Find(line => line.Characteristic == rune.Characteristic);
-            if (target is null)
-            {
-                target = new() { Characteristic = rune.Characteristic, Current = 0 };
-                roll.Add(target);
-            }
-            target.Current += rune.Gain;
-
-            var projected = ForgemagingCrushAssessment.EstimateRoll(session.Level, roll, runes, context);
-            if (!FullyPriced(projected))
-            {
-                skippedQuotes = true;
-                continue;
-            }
-
-            var better = projected.Best!;
-            double increase = better.Value - baseline.Value;
-            if (increase <= 0) continue;
-
-            double consumedWeight = rune.Weight * (target.Current < 0 ? .5 : 1);
-            bool coveredBySink = !existingOverOrExo && session.Sink is { } sink && sink + 1e-9 >= consumedWeight;
-            double critical = odds.Critical / 100;
-            // Without coverage the model cannot price collateral damage reliably. Stress-test
-            // every non-critical result against losing the existing crushing value.
-            double net = coveredBySink
-                ? odds.Success * increase - price
-                : critical * increase - (1 - critical) * baseline.Value - price;
-            if (net > 0) candidates.Add(new(rune, odds, better, net, coveredBySink));
+            attempts.Add((rune, before, odds));
         }
 
-        var next = candidates.OrderByDescending(candidate => candidate.EstimatedNetGain)
-            .ThenByDescending(candidate => candidate.Odds.Critical).ThenBy(candidate => candidate.Rune.Id).FirstOrDefault();
-        return new(baseline, next, next is null
-            ? "Conservez le jet actuel. Aucune tentative chiffrable ne présente une marge positive avec cette estimation prudente."
-            : null, skippedQuotes ? ["Certaines runes ont été écartées faute de prix suffisants."] : []);
-    }
+        static double Loss(double exposed, double weight, double value) =>
+            weight <= 0 ? 0 : Math.Clamp(exposed / weight, 0, 1) * value;
 
-    private static bool FullyPriced(CrushingRollEstimate estimate) =>
-        estimate.Best is not null && estimate.Missing.Count == 0 &&
-        estimate.Lines.All(line => line.FocusQuantity is not > 0 || line.FocusValue is not null);
+        foreach (var mode in estimate.Scenarios)
+        {
+            if (choice.HasValue && mode.Focus != baseline.Focus) continue;
+            double Rate(Characteristic stat)
+            {
+                var output = mode.Focus ?? stat;
+                double share = CrushingCoefficient.FocusShare(stat, mode.Focus);
+                return units.GetValueOrDefault(output) * coefficient * share *
+                    RuneSaleValuation.NetMultiplier / output.GetBasicRuneWeight();
+            }
+            double Value(Characteristic stat, int amount) => amount <= 0 ? 0 :
+                CrushService.GetCrushWeight(stat, amount, session.Level) * Rate(stat);
+
+            // Losing the same weight can cost different amounts under each focus.
+            double extraWeight = 0, extraValue = 0, nativeWeight = 0, nativeValue = 0;
+            foreach (var line in session.Lines)
+            {
+                int amount = Math.Max(0, line.Current!.Value);
+                int native = CrushingFocusRules.CanFocus(line)
+                    ? Math.Clamp(Math.Max(line.Minimum!.Value, line.Maximum!.Value), 0, amount) : 0;
+                double weight = line.Characteristic.GetWeight();
+                nativeWeight += native * weight;
+                extraWeight += (amount - native) * weight;
+                double normal = Value(line.Characteristic, native);
+                nativeValue += normal;
+                extraValue += Value(line.Characteristic, amount) - normal;
+            }
+            foreach (var (rune, before, odds) in attempts)
+            {
+                var stat = rune.Characteristic;
+                if (Rate(stat) <= 0) { missing = true; continue; }
+                evaluated = true;
+                double price = rune.UnitPrice!.Value;
+                double increase = Value(stat, before + rune.Gain) - Value(stat, before);
+                double uncovered = Math.Max(0, rune.Weight - extraWeight - (session.Sink ?? 0));
+                double damage = Loss(rune.Weight, extraWeight, extraValue) +
+                    Loss(uncovered, nativeWeight, nativeValue);
+                double net = mode.Value - baseline.Value + (odds.Critical * increase +
+                    odds.Neutral * (increase - damage) - odds.Failure * damage) / 100 - price;
+                if (!double.IsFinite(net) || net <= 0) continue;
+                if (price > remaining) { overBudget = true; continue; }
+                if (best is not null && (net, odds.Critical, -rune.Id).CompareTo(
+                        (best.EstimatedNetGain, best.Odds.Critical, -best.Rune.Id)) <= 0) continue;
+                best = new(rune, odds, new(mode.Focus, mode.Value + increase), net,
+                    extraWeight == 0 && uncovered <= 1e-9) { EstimatedLossOnNonCritical = damage };
+            }
+        }
+
+        if (best is null && !evaluated && missing)
+            return Halt(PreparationStatus.Incomplete, "Prix de runes incomplets", baseline);
+        var status = best is not null ? PreparationStatus.Continue :
+            overBudget ? PreparationStatus.Budget : PreparationStatus.Stop;
+        string? reason = status switch
+        {
+            PreparationStatus.Budget => "Budget insuffisant",
+            PreparationStatus.Stop => "Conservez le jet actuel",
+            _ => null
+        };
+        return new(baseline, best, reason, missing ? ["Prix de runes incomplets"] : [])
+            { Status = status, CoefficientPercent = context?.CoefficientPercent, Source = context?.Source, OddsByRune = oddsByRune };
+    }
 }

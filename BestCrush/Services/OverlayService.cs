@@ -1053,9 +1053,13 @@ private bool _hasF7VisibilitySnapshot;
     private void ActivateMainWindow()
     {
 #if WINDOWS
-        var window = Application.Current?.Windows.FirstOrDefault(w =>
-            !w.Title.StartsWith("BestCrush · ", StringComparison.Ordinal) && w is not null);
-        if (window?.Handler?.PlatformView is Microsoft.UI.Xaml.Window native) native.Activate();
+        var window = Application.Current?.Windows.FirstOrDefault(w => w.Page is MainPage);
+        if (window?.Handler?.PlatformView is Microsoft.UI.Xaml.Window native)
+        {
+            if (native.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+                presenter.Restore();
+            native.Activate();
+        }
 #endif
     }
 

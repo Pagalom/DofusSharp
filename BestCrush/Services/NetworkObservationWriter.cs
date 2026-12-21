@@ -217,7 +217,8 @@ internal sealed partial class NetworkObservationWriter(
         NetworkCaptureLease lease,
         CancellationToken cancellationToken,
         DofusClientWindowKey? verifiedWindow = null,
-        long captureEpoch = -1)
+        long captureEpoch = -1,
+        ulong? focusEffect = null)
     {
         string serverName = lease.ServerName;
 
@@ -263,6 +264,12 @@ internal sealed partial class NetworkObservationWriter(
             scope ??= serviceScopeFactory.CreateScope();
             var knownRuneIds=(await scope.ServiceProvider.GetRequiredService<BestCrushDbContext>().Runes.AsNoTracking()
                 .Where(r=>candidateIds.Contains(r.DofusDbId)).Select(r=>r.DofusDbId).ToArrayAsync(cancellationToken)).ToHashSet();
+            // Freeze the whole batch before saving any coefficient or refreshing the overlay.
+            var workspace = scope.ServiceProvider.GetService<OverlayWorkspaceService>();
+            var prior = await (coefficientService ?? scope.ServiceProvider.GetRequiredService<CoefficientService>())
+                .GetLatestObservationsForServerAsync(serverName, cancellationToken, candidateIds);
+            var quotes = itemDetails.Values.Where(i => i.ItemId is > 0 and <= long.MaxValue)
+                .ToDictionary(i => i.ItemUid, i => workspace?.QuoteBeforeCrush(lease, verifiedWindow, i));
             int captureOrder = 0;
             foreach (CrushLineObservation line in crush.Lines)
             {
@@ -309,7 +316,11 @@ internal sealed partial class NetworkObservationWriter(
                     new NetworkCrushResultLine(
                         checked((long)item.ItemId),
                         line.CoefficientPercent,
-                        runes) { ObservedItem = item });
+                        runes)
+                    {
+                        ObservedItem = item, FocusEffect = focusEffect, Initial = quotes.GetValueOrDefault(line.ItemUid),
+                        PriorCoefficient = CrushingCoefficient.Resolve(prior.GetValueOrDefault((long)item.ItemId), (long)item.ItemId, serverName)
+                    });
 
                 if (coefficientService is null ||
                     line.CoefficientPercent <= 0)

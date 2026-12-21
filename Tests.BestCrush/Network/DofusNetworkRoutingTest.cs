@@ -2804,7 +2804,7 @@ public sealed partial class DofusNetworkRoutingTest
             long connectionId = 1,
             DofusClientWindowKey? candidateWindow = null) =>
             Service.ReplayMessageAsync(
-                "TEST",
+                key is "kag" or "kci" ? "S→C" : "TEST",
                 key,
                 body,
                 observedAtUtc,

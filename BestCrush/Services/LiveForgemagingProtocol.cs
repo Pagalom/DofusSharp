@@ -13,6 +13,7 @@ internal sealed record ForgemagingWireResult(int Code, ForgemagingWireItem? Item
 internal static class LiveForgemagingProtocol
 {
     internal const string ReadyKey = "smithmagic_ready";
+    internal const string DirectKey = "smithmagic_direct";
     internal static List<ProtoField>? Fields(byte[] body) => body.Length <= 16384 ? ProtoWire.ReadFields(body) : null;
     internal static ulong? Scalar(List<ProtoField>? fields, int number)
     {

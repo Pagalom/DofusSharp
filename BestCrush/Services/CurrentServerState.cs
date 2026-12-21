@@ -85,6 +85,13 @@ public sealed class CurrentServerState
         ServerSelectionChanged?.Invoke();
     }
 
+    // Reading saved prices does not require a live connection. Never use
+    // this fallback to attribute incoming observations to a server.
+    internal string? GetMarketViewServer(DofusClientWindowKey? window) =>
+        AutomaticRoutingEnabled && window is { } key
+            ? _automaticAttributions!.ForWindow(key)?.ServerName ?? ServerName
+            : ServerName;
+
     public NetworkCaptureLease? GetCaptureLease()
     {
         // The historical global UI server is never an authorization to

@@ -5,38 +5,39 @@
 <div class="fm-overlay-table">
     <RuneExoPicker Runes="Runes" Lines="Session.Lines" Selected="ExtraSelected" />
     <div class="fm-overlay-scroll">
-    <table aria-label="Jet réel et chances par rune">
-        <thead><tr><th>Min</th><th>Max</th><th>Effets</th><th>Poids</th><th>Modif.</th><th>Rune</th><th>Pa</th><th>Ra</th></tr></thead>
+    <table aria-label="Chances par rune">
+        <thead><tr><th>Effet</th><th>Rune</th><th>Pa</th><th>Ra</th></tr></thead>
         <tbody>
-        @foreach(var line in Session.Lines)
+        @foreach (var stat in VisibleStats())
         {
-            var last=Session.Attempts.LastOrDefault();
-            var delta=last is null?0:(last.After.FirstOrDefault(l=>l.Characteristic==line.Characteristic)?.Current??0)-(last.Before.FirstOrDefault(l=>l.Characteristic==line.Characteristic)?.Current??0);
-            <tr @key="line.Characteristic">
-                <td class="muted">@line.Minimum</td><td class="muted">@line.Maximum</td>
-                <th class="fm-overlay-stat">
-                    <span class="@(line.IsNative?line.Current>line.Maximum?"over":null:line.Current>0?"exotic":null)"><ForgemagingStat Stat="line.Characteristic" Value="line.Current" /></span>
-                    @if(ForgemagingSessionActions.CanRemoveGoalLine(Session,line.Characteristic))
+            <tr @key="stat">
+                <th scope="row" class="fm-overlay-stat">
+                    <ForgemagingStat Stat="stat" />
+                    @if (ForgemagingSessionActions.CanRemoveGoalLine(Session, stat))
                     {
-                        <button type="button" class="fm-overlay-remove-goal" @onclick="() => ExtraRemoved.InvokeAsync(line.Characteristic)"
-                                title="Supprimer cet objectif" aria-label="@($"Supprimer l’objectif : {ForgemagingWorkspace.StatName(line.Characteristic)}")"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                        <button type="button" class="fm-overlay-remove-goal" @onclick="() => ExtraRemoved.InvokeAsync(stat)"
+                                title="Supprimer cet objectif" aria-label="@($"Supprimer l’objectif : {ForgemagingWorkspace.StatName(stat)}")"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
                     }
                 </th>
-                <td>@((line.Current*line.Characteristic.GetWeight())?.ToString("0.##")??"—")</td>
-                <td class="@(delta>0?"positive":delta<0?"negative":"muted")">@(delta==0?"—":delta.ToString("+0;-0"))</td>
                 @for(int tier=0;tier<3;tier++)
                 {
-                    var runes=Runes.Where(r=>r.Characteristic==line.Characteristic && r.Gain>0 && Tier(r)==tier).ToArray();
+                    var runes=Runes.Where(r=>r.Characteristic==stat && r.Gain>0 && Tier(r)==tier).ToArray();
                     <td class="fm-overlay-runes">
                     @foreach(var rune in runes)
                     {
-                        var odds=Session.Lines.All(l=>l.Current.HasValue)?ForgemagingPlanner.Evaluate(Session.Level,Session.Lines,rune):null;
+                        var odds = Advice?.OddsByRune?.GetValueOrDefault(rune.Id) ?? (Session.Lines.All(l => l.Current.HasValue)
+                            ? ForgemagingPlanner.Evaluate(Session.Level, Session.Lines, rune) : null);
                         var label=$"{rune.Name} · +{rune.Gain} {ForgemagingWorkspace.StatName(rune.Characteristic)}";
-                        <span class="fm-overlay-rune" tabindex="0" title="@label">
+                        <span class="fm-overlay-rune" style="@(Advice?.Next?.Rune.Id == rune.Id ? "outline:1px solid #91d1ad;border-radius:4px" : null)" tabindex="0" title="@(odds is { Blocked: null } ? $"{label} · Critique {odds.Critical:0.#} % · Neutre {odds.Neutral:0.#} % · Échec {odds.Failure:0.#} %" : label)">
                             <img src="@(rune.IconId is >0?$"img/runes/{rune.IconId}.png":"img/runes/unknown.svg")" alt="@rune.Name" width="24" height="24" onerror="this.onerror=null;this.src='img/runes/unknown.svg';" />
                             @if(odds is {Blocked:null})
                             {<span class="fm-overlay-odds" aria-label="@($"Succès critique {odds.Critical:0.#} %, succès neutre {odds.Neutral:0.#} %, échec critique {odds.Failure:0.#} %")"><span class="sc">@odds.Critical.ToString("0.#")</span><b>·</b><span class="sn">@odds.Neutral.ToString("0.#")</span><b>·</b><span class="ec">@odds.Failure.ToString("0.#")</span></span>}
                             else{<span class="muted" title="@(odds?.Blocked??"Jet incomplet")">—</span>}
+                            @if (Advice is { } plan)
+                            {
+                                <small><CrushMultiplier Level="Session.Level" Percent="plan.CoefficientPercent" Source="plan.Source"
+                                    Stat="stat" Focus="plan.FocusForRune(rune.Id, Choice)" /></small>
+                            }
                         </span>
                     }
                     @if(runes.Length==0){<span class="muted">—</span>}
@@ -50,8 +51,17 @@
 </div>
 @code{
     [Parameter,EditorRequired] public ForgemagingSession Session {get;set;}=null!;
+    [Parameter] public CrushingPreparationPlan? Advice {get;set;}
+    [Parameter] public CrushingFocusChoice? Choice {get;set;}
     [Parameter] public IReadOnlyList<ForgemagingRune> Runes {get;set;}=[];
     [Parameter] public EventCallback<Characteristic> ExtraSelected {get;set;}
     [Parameter] public EventCallback<Characteristic> ExtraRemoved {get;set;}
+    private IEnumerable<Characteristic> VisibleStats()
+    {
+        // Include the suggested exo even before the first attempt adds it to the real roll.
+        if (Advice?.Next?.Rune.Characteristic is { } suggested && Session.Lines.All(l => l.Characteristic != suggested))
+            yield return suggested;
+        foreach (var line in Session.Lines) yield return line.Characteristic;
+    }
     private static int Tier(ForgemagingRune rune)=>rune.Name.StartsWith("Rune Ra ",StringComparison.OrdinalIgnoreCase)?2:rune.Name.StartsWith("Rune Pa ",StringComparison.OrdinalIgnoreCase)?1:0;
 }

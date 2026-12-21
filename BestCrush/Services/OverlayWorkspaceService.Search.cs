@@ -10,7 +10,8 @@ namespace BestCrush.Services;
 public sealed partial class OverlayWorkspaceService
 {
     public OverlayEquipmentSearchState EquipmentSearch { get; } = new();
-    public string? EquipmentSearchServer => _searchSyncServer??ActiveGameServer;
+    // Price lookups may use the displayed server even before the game connection is attributed.
+    public string? EquipmentSearchServer => servers.GetMarketViewServer(TargetWindow);
     private readonly CrushingSearchSynchronization _crushingSearch=new();
     private readonly Guid _overlaySearchOrigin=Guid.NewGuid();
     private int _searchSyncInitialized;
@@ -21,33 +22,39 @@ public sealed partial class OverlayWorkspaceService
     }
     public void PublishEquipmentSearchFilters(bool analyze=false)
     {
-        if(ActiveGameServer is not {} server)return;
+        if(EquipmentSearchServer is not {} server)return;
         _searchSyncServer=server;
         CrushingSearch.Publish(server,EquipmentSearch.ExportFilters(),analyze,_overlaySearchOrigin);
     }
     private void ReconcileEquipmentSearchServer()
     {
-        var server=ActiveGameServer;
+        var server=EquipmentSearchServer;
         if(string.Equals(server,_searchSyncServer,StringComparison.OrdinalIgnoreCase))return;
+        Interlocked.Increment(ref _indicatorRevision);
         if(_searchSyncServer is not null)EquipmentSearch.ResetServer();
+        else EquipmentSearch.Error=null;
         _searchSyncServer=server;
-        if(server is not null && CrushingSearch.ForServer(server) is {} update)SharedCrushingSearchChanged(update);
+        if(server is not null && CrushingSearch.ForServer(server) is {} update)ApplyCrushingSearchUpdate(update, restoring: true);
     }
-    private void SharedCrushingSearchChanged(CrushingSearchUpdate update)
+    private void SharedCrushingSearchChanged(CrushingSearchUpdate update) =>
+        ApplyCrushingSearchUpdate(update, restoring: false);
+
+    private void ApplyCrushingSearchUpdate(CrushingSearchUpdate update, bool restoring)
     {
-        if(!string.Equals(update.Server,ActiveGameServer,StringComparison.OrdinalIgnoreCase))return;
+        if(!string.Equals(update.Server,EquipmentSearchServer,StringComparison.OrdinalIgnoreCase))return;
         if(update.Results is {} results){EquipmentSearch.ImportFilters(update.Filters);EquipmentSearch.UseModuleResults(results,update.Indicators);Notify();_=PrepareEquipmentIndicatorsAsync();return;}
         if(update.IsAnalyzing || update.Error is not null)
         {EquipmentSearch.ImportFilters(update.Filters);EquipmentSearch.SetAnalysisStatus(update.IsAnalyzing,update.Error);Notify();return;}
         EquipmentSearch.SetAnalysisStatus(false);
-        if(update.Origin==_overlaySearchOrigin)return;
+        // Ignore our own live edits, but restore them when returning to this market.
+        if(!restoring && update.Origin==_overlaySearchOrigin)return;
         EquipmentSearch.ImportFilters(update.Filters);Notify();
         if(update.Analyze)_=ApplySharedCrushingSearchAsync(update);
     }
     private async Task ApplySharedCrushingSearchAsync(CrushingSearchUpdate update)
     {
         await PrepareEquipmentSearchAsync(update.Filters.SelectedJobIds.Length > 0);
-        if(!string.Equals(update.Server,ActiveGameServer,StringComparison.OrdinalIgnoreCase) ||
+        if(!string.Equals(update.Server,EquipmentSearchServer,StringComparison.OrdinalIgnoreCase) ||
             CrushingSearch.ForServer(update.Server)?.Version!=update.Version || !EquipmentSearch.CatalogueReady)return;
         var current=CrushingSearch.ForServer(update.Server);
         if(current?.IsAnalyzing==true || current?.Error is not null)return;
@@ -96,15 +103,15 @@ public sealed partial class OverlayWorkspaceService
     }
     public async Task<bool> FocusSearchEquipmentAsync(long id)
     {
-        var server = ActiveGameServer;
+        var server = EquipmentSearchServer;
         var window = TargetWindow;
-        if (server is null) { EquipmentSearch.Error = "Sélectionnez le serveur joué dans BestCrush."; Notify(); return false; }
+        if (server is null) { EquipmentSearch.Error = "Sélectionnez un serveur dans BestCrush."; Notify(); return false; }
         var intent = Interlocked.Increment(ref _focusIntent);
         try
         {
             using var scope = scopes.CreateScope();
             var item = await scope.ServiceProvider.GetRequiredService<ItemsService>().GetEquipmentAsync(id, _stop.Token);
-            if (item is null || intent != FocusVersion || server != ActiveGameServer || window != TargetWindow) return false;
+            if (item is null || intent != FocusVersion || server != EquipmentSearchServer || window != TargetWindow) return false;
             EquipmentSearch.Error = null;
             await FocusAsync(item, server,show:false);
             return true;

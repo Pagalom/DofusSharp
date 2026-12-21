@@ -23,7 +23,7 @@ public sealed class PetFoodSelectorTest
     public async Task KeepsTheResourceDuringLoadingReservesAllThreeButtonsAndClearsItAcrossContexts()
     {
         var capture=new Capture();
-        using var provider=new ServiceCollection().AddLogging().AddSingleton<IComponentActivator>(capture)
+        using var provider=new ServiceCollection().AddLogging().AddSingleton(new global::BestCrush.Services.BestCrushSettingsService(Moq.Mock.Of<Microsoft.Maui.Storage.IPreferences>())).AddSingleton<IComponentActivator>(capture)
             .AddSingleton(new ItemsService(null!,null!,null!,null!,null!)).BuildServiceProvider();
         await using var renderer=new HtmlRenderer(provider,provider.GetRequiredService<ILoggerFactory>());
         PetFoodValue Food(long id,string name)=>new(new(id,name,null,MarketObjectType.Resource,5,false),10,1);

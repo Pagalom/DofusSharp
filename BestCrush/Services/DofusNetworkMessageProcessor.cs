@@ -30,6 +30,7 @@ internal sealed class DofusNetworkMessageProcessor(
         internal DateTime PendingListingAtUtc;
         internal NetworkCaptureLease? PendingListingLease;
         internal string? PendingListingCreatedKey;
+        internal (NetworkCaptureLease Lease, DateTime At, ulong Effect)? PendingCrush;
         internal DateTime LastSeenUtc;
         internal long? PendingGlobalHistoryItem;
         internal DateTime PendingGlobalHistoryAtUtc;
@@ -167,6 +168,21 @@ internal sealed class DofusNetworkMessageProcessor(
         // Translate active wire fields to the canonical decoder schema.
         // Wire debug above intentionally retains original captured bytes.
         byte[] body = map.NormalizeBody(message.Key, message.Body);
+        // The request selects one effect for this operation. Zero explicitly means no
+        // focus. Missing evidence is different, including after a reconnect or a cancel.
+        if (message.Direction == "C→S" && message.Key == "crush_request")
+        {
+            correlation.PendingCrush = null;
+            var fields = body.Length <= 64 ? ProtoWire.ReadFields(body) : null;
+            if (fields is not null && LiveForgemagingProtocol.Scalar(fields, 1) == 1 &&
+                LiveForgemagingProtocol.Scalar(fields, 2) is > 0)
+            {
+                ulong? effect = fields.Any(f => f.Number == 3) ? LiveForgemagingProtocol.Scalar(fields, 3) : 0;
+                if (effect.HasValue) correlation.PendingCrush = (lease, message.ObservedAtUtc, effect.Value);
+            }
+            return;
+        }
+        if (message.Key == "kbr" && message.Direction == "S→C") correlation.PendingCrush = null;
         if(message.Direction=="S→C" && message.Key==map.InventoryRemove &&
             SemanticDecoders.TryDecodeInventoryRemove(body) is { } removedItem)
             itemDetails.RememberRemoval(removedItem.ItemUid,message.ObservedAtUtc);
@@ -187,9 +203,15 @@ internal sealed class DofusNetworkMessageProcessor(
 
         if (message.Key == map.CurrentPurchaseOffer)
         {
-            // kas also refreshes public minima after a seller lists a lot.
-            // Equipment rows describe an individual jet; only stackables can
-            // safely update the generic four-lot market snapshot here.
+            // For equipment, only a known jet within a recent complete list can
+            // update the minimum. The writer validates the catalogue type.
+            if (correlation.Acquisitions.RefreshOffer(message, body, lease) is { } equipmentMarket)
+                await observationWriter.PersistMarketAsync(
+                    equipmentMarket, message.ObservedAtUtc, lease, cancellationToken,
+                    requireEquipment: true, verifiedWindow: message.CandidateWindow,
+                    captureEpoch: message.CaptureEpoch);
+
+            // Stackables carry their public four-lot minima directly.
             if (message.Direction == "S→C" &&
                 CurrentPurchaseDecoder.DecodeStackableMarket(body) is { } refreshedMarket)
                 await observationWriter.PersistMarketAsync(
@@ -572,6 +594,9 @@ internal sealed class DofusNetworkMessageProcessor(
                 SemanticDecoders.TryDecodeMarketSelectionItemId(
                     body);
 
+            if (message.Direction == "S→C")
+                correlation.Acquisitions.ForgetOffers();
+
             if (SoulMarketDecoder.IsBossSoulSelection(body))
             {
                 // Dedicated boss/loot-slot offers must never flow into generic item minima.
@@ -690,6 +715,11 @@ internal sealed class DofusNetworkMessageProcessor(
                  map.CurrentCrushResult,
                  StringComparison.Ordinal)))
         {
+            if (message.Direction != "S→C") return;
+            var request = correlation.PendingCrush;
+            correlation.PendingCrush = null;
+            ulong? effect = request is { } pending && pending.Lease == lease &&
+                (message.ObservedAtUtc - pending.At).TotalSeconds is >= 0 and <= 10 ? pending.Effect : null;
             CrushObservation? crush =
                 SemanticDecoders.TryDecodeCrush(
                     body);
@@ -718,7 +748,8 @@ internal sealed class DofusNetworkMessageProcessor(
                     lease,
                     cancellationToken,
                     message.CandidateWindow,
-                    message.CaptureEpoch);
+                    message.CaptureEpoch,
+                    effect);
             }
         }
     }

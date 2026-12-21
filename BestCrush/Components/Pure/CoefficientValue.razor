@@ -3,7 +3,7 @@
 @using BestCrush.Services
 @using BestCrush.Components.Overlays
     <span class="coefficient-value @(IsUnknown?"unknown":IsDofocus?"dofocus":null)" tabindex="0"
-          data-bs-toggle="@(FloatingTooltip ? "tooltip" : null)" data-bs-title="@(FloatingTooltip ? ObservationLabel : null)
+          data-bs-toggle="@(FloatingTooltip ? "tooltip" : null)" data-bs-title="@(FloatingTooltip ? ObservationLabel : null)"
           data-bs-custom-class="multiline-tooltip">
         @(IsUnknown?"[100 %]":$"{Value:N1} %")
         @if (!FloatingTooltip)

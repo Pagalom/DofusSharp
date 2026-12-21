@@ -18,7 +18,7 @@ public sealed partial class OverlayWorkspaceService
     {
         if(popup.MarketItemId is not {} id || popup.MarketServer is not {} server)return;
         lock(_indicatorPopups)_indicatorPopups[(server,id)]=_indicatorPopups.GetValueOrDefault((server,id))+1;
-        if(string.Equals(server,ActiveGameServer,StringComparison.OrdinalIgnoreCase))_=PrepareEquipmentIndicatorsAsync();
+        if(string.Equals(server,EquipmentSearchServer,StringComparison.OrdinalIgnoreCase))_=PrepareEquipmentIndicatorsAsync();
     }
     internal void ReleaseIndicatorPopup(OverlayPopup popup)
     {
@@ -38,7 +38,7 @@ public sealed partial class OverlayWorkspaceService
 
     public async Task PrepareEquipmentIndicatorsAsync()
     {
-        if(ActiveGameServer is not {} server || EquipmentSearch.AnalysisPending || MissingSearchIndicatorIds(server).Length==0)return;
+        if(EquipmentSearchServer is not {} server || EquipmentSearch.AnalysisPending || MissingSearchIndicatorIds(server).Length==0)return;
         bool changed=false;
         try
         {
@@ -46,7 +46,7 @@ public sealed partial class OverlayWorkspaceService
             await _indicatorGate.WaitAsync(_stop.Token);
             try
             {
-                if(server!=ActiveGameServer || EquipmentSearch.AnalysisPending)return;
+                if(server!=EquipmentSearchServer || EquipmentSearch.AnalysisPending)return;
                 var ids=MissingSearchIndicatorIds(server);
                 if(ids.Length==0)return;
                 var revision=Volatile.Read(ref _indicatorRevision);
@@ -60,15 +60,15 @@ public sealed partial class OverlayWorkspaceService
                 var market=_indicatorMarket;
                 if(market is null || server!=_indicatorServer || revision!=_loadedIndicatorRevision)
                 {
-                    market=await services.GetRequiredService<EquipmentProfitabilityService>().LoadContextAsync(server,_stop.Token,gameRunePricesOnly:true);
-                    if(server!=ActiveGameServer || revision!=Volatile.Read(ref _indicatorRevision))return;
+                    market=await services.GetRequiredService<EquipmentProfitabilityService>().LoadContextAsync(server,_stop.Token);
+                    if(server!=EquipmentSearchServer || revision!=Volatile.Read(ref _indicatorRevision))return;
                     _indicatorMarket=market;_indicatorServer=server;_loadedIndicatorRevision=revision;
                 }
                 var pricing=services.GetRequiredService<MarketPriceService>();
                 var craft=services.GetRequiredService<CraftCostService>();
                 var runes=EquipmentSearch.Runes;
                 var updates=await Task.Run(()=>items.ToDictionary(item=>item.DofusDbId,item=>OverlayMarketFreshness.FromMarket(item,runes,market,pricing,craft)),_stop.Token);
-                if(server==ActiveGameServer && revision==Volatile.Read(ref _indicatorRevision))
+                if(server==EquipmentSearchServer && revision==Volatile.Read(ref _indicatorRevision))
                 {EquipmentSearch.MergeIndicators(updates);changed=true;}
             }
             finally{_indicatorGate.Release();}
@@ -80,7 +80,7 @@ public sealed partial class OverlayWorkspaceService
     }
     private void SearchIndicatorPricesChanged(MarketDataChangedEventArgs change)
     {
-        if(!string.Equals(change.ServerName,ActiveGameServer,StringComparison.OrdinalIgnoreCase))return;
+        if(!string.Equals(change.ServerName,EquipmentSearchServer,StringComparison.OrdinalIgnoreCase))return;
         Interlocked.Increment(ref _indicatorRevision);
         EquipmentSearch.InvalidateIndicators(change);
         _=PrepareEquipmentIndicatorsAsync();

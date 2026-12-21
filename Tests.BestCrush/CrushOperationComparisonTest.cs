@@ -14,6 +14,59 @@ namespace Tests.BestCrush;
 public sealed class CrushOperationComparisonTest
 {
     [Fact]
+    public void RealFocusUsesNativeBoundsAndNeverReplacesTheInitialEstimate()
+    {
+        using var database = new Utils.TestDatabase();
+        using var db = database.CreateContext();
+        var prices = new MarketPriceService(db, new Utils.TestDataPriorityProvider());
+        var hat = new Equipment(8334) { Level = 22 };
+        hat.Characteristics = [new(hat, Characteristic.Pods, 101, 150),
+            new(hat, Characteristic.Wisdom, 7, 10), new(hat, Characteristic.Vitality, 26, 35)];
+        var effects = new Dictionary<ulong, ForgemagingEffectDefinition> {
+            [118] = new(118, Characteristic.Strength, 1), [125] = new(125, Characteristic.Vitality, 1),
+            [124] = new(124, Characteristic.Wisdom, 1), [158] = new(158, Characteristic.Pods, 1) };
+        var line = new NetworkCrushResultLine(8334, 212.3319854736328, [new(1523,30)]) {
+            ObservedItem = new(42,8334,1,[new(118,2),new(125,33),new(124,9),new(158,108)]),
+            PriorCoefficient = CrushingCoefficient.Resolve(null, 8334, "A") };
+        var roll = CrushOperationAssessment.ResolveRoll(line, hat, null, effects, DateTime.UtcNow)!;
+        Assert.Equal(35, roll.Single(l => l.Characteristic == Characteristic.Vitality).Maximum);
+        Assert.False(roll.Single(l => l.Characteristic == Characteristic.Strength).IsNative);
+        ForgemagingRune[] market = [new(1519,"Rune Fo",Characteristic.Strength,1,35),
+            new(1521,"Rune Sa",Characteristic.Wisdom,1,269.1), new(7443,"Rune Pod",Characteristic.Pods,10,39.888),
+            new(1523,"Rune Vi",Characteristic.Vitality,5,369.876)];
+        var quotes = Utils.EconomicTestData.Prices(market.Select(r => Utils.EconomicTestData.Price(
+            r.Id, 1000, (long)Math.Round(r.UnitPrice!.Value * 1000), type: MarketObjectType.Rune)).ToArray());
+        CrushEquipmentComparison Compare(NetworkCrushResultLine input) =>
+            CrushOperationAssessment.Compare(input,22,roll,[],market,quotes,prices,null,effects);
+        var focused = Compare(line with { FocusEffect = 125 });
+        Assert.Equal(5045, Math.Round(focused.Initial!.Value));
+        Assert.Equal(CoefficientSource.Unknown, focused.Initial.Source);
+        Assert.Equal(Characteristic.Vitality, focused.EstimatedFocus);
+        Assert.Equal(10712.10, focused.EstimatedValue!.Value, 2);
+        Assert.Equal(29.552, Assert.Single(focused.Runes).Estimated!.Value, 3);
+        Assert.Equal(10874.35, focused.ObtainedValue!.Value, 2);
+        Assert.Equal(162.26, focused.Difference!.Value, 2);
+        var unfocused = Compare(line with { FocusEffect = 0 });
+        Assert.Equal(focused.Initial, unfocused.Initial);
+        Assert.Equal(4745.61, unfocused.EstimatedValue!.Value, 2);
+        Assert.Null(unfocused.EstimatedFocus);
+        Assert.Equal(CrushFocusEvidence.Request, unfocused.FocusEvidence);
+        Assert.Null(Compare(line).EstimatedValue);
+        Assert.Null(Compare(line with { FocusEffect = 118 }).EstimatedValue);
+        var prior = new CrushInitialEstimate(600, 135, CoefficientSource.Manual, Characteristic.Wisdom);
+        var switched = Compare(line with { Initial = prior, FocusEffect = 125 });
+        Assert.Equal(prior, switched.Initial);
+        Assert.Equal(focused.EstimatedValue, switched.EstimatedValue);
+        var wisdom = Compare(line with { FocusEffect = 124, Runes = [new(1521,12)] });
+        Assert.Equal(focused.Initial, wisdom.Initial);
+        Assert.Equal(Characteristic.Wisdom, wisdom.EstimatedFocus);
+        Assert.True(wisdom.EstimatedValue is > 0 && wisdom.EstimatedValue < focused.EstimatedValue);
+        var zero = Compare(line with { FocusEffect = 125, Runes = [] });
+        Assert.Equal(0, zero.ObtainedValue);
+        Assert.Equal(focused.EstimatedValue, zero.EstimatedValue);
+    }
+
+    [Fact]
     public async Task CopiesOfTheSameEquipmentKeepSeparateFmCostsAndDrops()
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
@@ -43,7 +96,7 @@ public sealed class CrushOperationComparisonTest
             Assert.Equal(42, store.FindObservedItemIds("A", [10001])[10001]);
             Assert.Empty(store.FindObservedItemIds("B", [10001]));
             NetworkCrushResultLine Line(ulong uid, int count) => new(42, 200, [new(10, count)])
-            { ObservedItem = new ItemDetailObservation(uid, 42, 1, []) { StatsComplete = false } };
+            { FocusEffect = 0, ObservedItem = new ItemDetailObservation(uid, 42, 1, []) { StatsComplete = false } };
             var history = new CrushHistorySessionWriteModel("A", at, at, null, 5, null,
                 [new(42, "Amulette", 200, CoefficientSource.InGameAutomatic, 1), new(42, "Amulette", 200, CoefficientSource.InGameAutomatic, 2)], []);
             var observations = new Dictionary<(long, int), MarketPriceObservation>
@@ -64,6 +117,7 @@ public sealed class CrushOperationComparisonTest
             Assert.Equal(-19.60, first.Difference!.Value, 2);
             Assert.Equal(32, Assert.Single(first.Runes).Estimated);
             Assert.Equal(30, Assert.Single(first.Runes).Obtained);
+            Assert.Equal(10, Assert.Single(first.Runes).DofusDbId);
             Assert.Equal(ForgemagingOutcome.Failure, Assert.Single(first.FmBreakdown).Outcome);
             Assert.Null(first.Margin);
             Assert.Equal(100, second.RecordedAcquisitionCost);
@@ -90,7 +144,11 @@ public sealed class CrushOperationComparisonTest
         await db.Database.MigrateAsync();
         Assert.Null((await db.CrushHistoryEquipments.SingleAsync()).ReadComparison());
         var history = new HistoryService(db);
-        var comparison = new CrushEquipmentComparison(15, 20, null, 1, 2, 0, 9, []);
+        var comparison = new CrushEquipmentComparison(15, 20, null, 1, 2, 0, 9, [])
+        {
+            Initial = new(12, 80, CoefficientSource.Manual, Characteristic.Vitality),
+            FocusEvidence = CrushFocusEvidence.Request
+        };
         Guid id = await history.SaveCrushSessionAsync(new("A", DateTime.UtcNow, DateTime.UtcNow, 0, 0, 0,
             [new(42, "Exemplaire", 100, CoefficientSource.InGameAutomatic, 1) { Comparison = comparison },
              new(42, "Exemplaire", 100, CoefficientSource.InGameAutomatic, 2) { Comparison = comparison }], []));
@@ -99,6 +157,9 @@ public sealed class CrushOperationComparisonTest
         await history.SetCrushAcquisitionCostAsync(copies[0].Id, "A", 10);
         db.ChangeTracker.Clear();
         copies = await db.CrushHistoryEquipments.Where(e => e.SessionId == id).OrderBy(e => e.RowY).ToArrayAsync();
+        Assert.Equal(comparison.Initial, copies[0].ReadComparison()!.Initial);
+        Assert.Equal(CrushFocusEvidence.Request, copies[0].ReadComparison()!.FocusEvidence);
+        Assert.Equal(15, copies[0].ReadComparison()!.EstimatedValue);
         Assert.Equal(8, copies[0].ReadComparison()!.Margin);
         Assert.Equal(9, copies[1].ReadComparison()!.Margin);
     }

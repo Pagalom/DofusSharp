@@ -1,0 +1,20 @@
+.fm-advice, .fm-choice, .fm-choice label, .fm-verdict, .fm-best, .fm-values {
+    display:flex; align-items:center; flex-wrap:wrap; gap:.45rem .8rem; min-width:0;
+}
+.fm-advice { margin:0 0 .9rem; padding:.7rem; font-size:.88rem; border:1px solid #61776e; border-radius:.45rem; background:#14242980; }
+.fm-choice { color:#e7c174; }
+.fm-choice label, .fm-best { flex-wrap:nowrap; gap:.4em; margin:0; }
+.fm-choice select { min-width:0; max-width:16em; background:#152429; color:#f3f0e7; border:1px solid #687c75; border-radius:4px; padding:.3em; font:inherit; }
+.fm-verdict { flex:1 1 auto; justify-content:flex-end; }
+.fm-best { color:#f3f0e7; }
+.fm-best img { flex:none; object-fit:contain; }
+.fm-values { flex-basis:100%; font-size:.9em; color:#bdcbc9; }
+.fm-values b { color:#f3f0e7; }
+.expected { color:#91d1ad; white-space:nowrap; cursor:help; }
+.chance { color:#a8d1f4; cursor:help; white-space:nowrap; }
+.stop { color:#efc47e; }
+.fm-advice.compact { background:none; padding:6px 0; border-width:1px 0; border-radius:0; margin:6px 0; font-size:inherit; gap:5px 10px; }
+.compact .fm-verdict { justify-content:flex-start; gap:4px 8px; }
+.compact .expected { margin-left:auto; }
+.compact .fm-choice select { max-width:14em; }
+.compact .fm-best img { width:20px; height:20px; }
