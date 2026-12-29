@@ -18,6 +18,10 @@
         <div class="analytics-control"><span>Période</span><div class="analytics-segments" role="group" aria-label="Période">@foreach (var period in Enum.GetValues<MarketAnalyticsPeriod>()) { <button type="button" aria-pressed="@((_period == period) ? "true" : "false")" @onclick="() => SetPeriodAsync(period)">@PeriodName(period)</button> }</div></div>
         <div class="analytics-control"><span>Affichage</span><div class="analytics-segments" role="group" aria-label="Affichage"><button type="button" aria-pressed="@((_scale == MarketAnalyticsTransformation.Base100) ? "true" : "false")" @onclick="() => _scale = MarketAnalyticsTransformation.Base100">Base 100</button><button type="button" aria-pressed="@((_scale == MarketAnalyticsTransformation.Raw) ? "true" : "false")" @onclick="() => _scale = MarketAnalyticsTransformation.Raw">Kamas</button></div></div>
         <div class="analytics-save-actions">
+            @if(Shared==null)
+            {
+                <ShareButton Kind="SheetKind.Analyses" Server="@ServerName" Snapshot="()=>new SharedSheet(SheetKind.Analyses,ServerName,_name){ Chart=SharePreset() }" />
+            }
             <button class="btn btn-outline-secondary" type="button" disabled="@(_draft is not null)" @onclick="RequestSave"><i class="bi bi-save" aria-hidden="true"></i> Enregistrer</button>
             <details class="analytics-menu"><summary class="btn btn-outline-secondary analytics-menu-trigger" aria-label="Actions sur l’analyse">⋯</summary><div class="analytics-menu-content"><button type="button" @onclick="NewAnalysis">Nouvelle analyse</button><button type="button" @onclick="() => OpenNamePanel(NameAction.Rename)">Renommer</button><button type="button" @onclick="() => OpenNamePanel(NameAction.SaveCopy)">Enregistrer sous…</button><button type="button" disabled="@(_savedId is null)" @onclick="OpenDeletePanel">Supprimer l’analyse enregistrée</button></div></details>
         </div>

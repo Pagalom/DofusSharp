@@ -90,6 +90,8 @@ public static class MauiProgram
             builder.Services.AddSingleton<EquipmentMarketOfferBook>();
             builder.Services.AddSingleton<MarketPriceReadCache>();
             builder.Services.AddSingleton<BestCrush.Services.MarketDataChangeNotifier>();
+            builder.Services.AddSingleton<BestCrush.Services.Sharing.ObservationStore>();
+            builder.Services.AddSingleton<BestCrush.Services.Sharing.SharingService>();
             builder.Services.AddSingleton<BestCrush.Services.DofusWindowService>();
             builder.Services.AddSingleton<BestCrush.Services.MarketClipboardQueue>();
             builder.Services.AddSingleton<BestCrush.Services.DofusCaptureService>();

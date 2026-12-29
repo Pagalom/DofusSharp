@@ -35,6 +35,25 @@ public sealed class CrushingSearchSynchronizationTest
         model.RuneFilters.Add(new(){DofusDbId=10,Characteristic=Characteristic.Wisdom,RuneName="Rune Sa"});return model;
     }
     private static OverlayWorkspaceService Data(IServiceProvider services,CurrentServerState servers) => new(services.GetRequiredService<IServiceScopeFactory>(),servers,new(),null!,null!,new(),NullLogger<OverlayWorkspaceService>.Instance);
+    [Fact]
+    public void OriginFiltersRoundTripThroughPresetsAndBothSearchSurfaces()
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<SearchItemsModel>("""{"RequireCoefficient":true}""")!;
+        Assert.Equal(CoefficientOrigins.Dofocus | CoefficientOrigins.Known, old.Origins);
+        var snapshot = CrushingSearchFilters.From(old);
+        var overlay = new OverlayEquipmentSearchState();
+        overlay.ImportFilters(snapshot);
+        Assert.Equal(old.Origins, overlay.Origins);
+        overlay.Origins = CoefficientOrigins.Unknown | CoefficientOrigins.Known;
+        Assert.False(snapshot.EquivalentTo(overlay.ExportFilters()));
+        overlay.ExportFilters().ApplyTo(old);
+        var saved = System.Text.Json.JsonSerializer.Serialize(old);
+        Assert.DoesNotContain("RequireCoefficient", saved);
+        Assert.Equal(overlay.Origins, System.Text.Json.JsonSerializer.Deserialize<SearchItemsModel>(saved)!.Origins);
+        overlay.ResetServer();
+        Assert.Equal(CoefficientOrigins.Unfiltered, overlay.Origins);
+    }
+
     [Fact] public void CommonFiltersCopyBothWaysWithoutSharingMutableListsOrChangingModuleEconomics()
     {
         var original=Filters();var snapshot=CrushingSearchFilters.From(original);

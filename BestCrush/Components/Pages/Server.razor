@@ -279,7 +279,7 @@
                         @foreach (ItemCrushResult item in pageRows)
                         {
                             <div class="p-0" @key="item.Equipment.DofusDbId">
-                                <CrushingResultCard Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item.Equipment" ServerName="@ServerName"
+                                <CrushingResultCard SearchModel="Model" Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item.Equipment" ServerName="@ServerName"
                                                     InitiallyExpanded="@(StockItemId == item.Equipment.DofusDbId)" Focus="() => FocusInOverlay(item.Equipment)"
                                                     RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost" Coefficient="item.Coefficient"
                                                     GainLabel="@(UseStockCalculation ? "Gain après achats" : "Gain estimé")">
@@ -307,7 +307,7 @@
                         @foreach (ItemCrushResult item in pageRows)
                         {
                             <div class="p-0" @key="item.Equipment.DofusDbId">
-                                <CrushingResultCard Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item.Equipment" ServerName="@ServerName"
+                                <CrushingResultCard SearchModel="Model" Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item.Equipment" ServerName="@ServerName"
                                                     InitiallyExpanded="@(StockItemId == item.Equipment.DofusDbId)" Focus="() => FocusInOverlay(item.Equipment)"
                                                     RankedSummary="@RankedCrushingSummary(item)" Purchase="item.Cost" Craft="item.CraftCost" Coefficient="item.Coefficient"
                                                     GainLabel="@(UseStockCalculation ? "Gain après achats" : "Gain estimé")">
@@ -353,7 +353,7 @@
                     @foreach (Equipment item in pageRows)
                     {
                         <div @key="item.DofusDbId">
-                            <CrushingResultCard Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item" ServerName="@ServerName"
+                            <CrushingResultCard SearchModel="Model" Mode="@(Model?.ProfitabilityMode ?? ProfitabilityFilterMode.Best)" Equipment="item" ServerName="@ServerName"
                                                 InitiallyExpanded="@(StockItemId == item.DofusDbId)" Focus="() => FocusInOverlay(item)"
                                                 Purchase="@_baseCalculations.GetValueOrDefault(item.DofusDbId)?.EquipmentCost"
                                                 Coefficient="@_coefficients.GetValueOrDefault(item.DofusDbId)"
@@ -893,7 +893,8 @@
                 catch (Exception exn)
                 {
                     if (!IsCurrent()) return;
-                    _unrankedItems.Add(item);
+                    if (Model is null || Model.Origins.Matches(_coefficients.GetValueOrDefault(item.DofusDbId)))
+                        _unrankedItems.Add(item);
                     AddMissingData(item, "Erreur lors de la récupération des données de brisage");
                     Logger.LogError(exn, "Error while processing item {ItemName} ({ItemId})", item.Name, item.DofusDbId);
                 }

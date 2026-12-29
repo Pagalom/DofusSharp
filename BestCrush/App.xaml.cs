@@ -6,17 +6,19 @@ namespace BestCrush;
 
 public partial class App : Application
 {
+    private readonly IServiceProvider _services;
     private readonly OverlayService _overlayService;
     private readonly DofusNetworkCaptureService
         _networkCaptureService;
     private readonly ILogger<App> _logger;
 
     public App(
-        OverlayService overlayService,
+        IServiceProvider services, OverlayService overlayService,
         DofusNetworkCaptureService networkCaptureService,ILogger<App> logger)
     {
         InitializeComponent();
 
+        _services = services;
         _overlayService = overlayService;
         _networkCaptureService = networkCaptureService;
         _logger=logger;
@@ -46,6 +48,8 @@ public partial class App : Application
 
         mainWindow.Destroying += (_, _) =>
         {
+            if (_services.GetService(typeof(Services.Sharing.SharingService)) is Services.Sharing.SharingService group)
+                group.StopAsync().Wait(TimeSpan.FromSeconds(4));
             _networkCaptureService.Stop();
             _overlayService.Shutdown();
         };

@@ -29,7 +29,13 @@
     </Summary>
     <ChildContent>
         <div class="craft-recipe">
-            <strong class="craft-section-title">Recette</strong>
+            <div class="d-flex align-items-center justify-content-between">
+                <strong class="craft-section-title">Recette</strong>
+                <ShareButton Kind="SheetKind.Craft" ItemId="Item.DofusDbId" Server="@(ServerName ?? Opportunity.Server)"
+                    Snapshot="()=>new SharedSheet(SheetKind.Craft,ServerName ?? Opportunity.Server,Item.Name,Item.DofusDbId,Item.Level)
+                    { Sale=Opportunity.Revenue, Materials=Opportunity.Plan.Ingredients.Select(x=>new Material(x.Name,x.Required,
+                        x.Purchase is { PurchasedQuantity: >0 } lot ? lot.TotalCost*(double)x.Required/lot.PurchasedQuantity : null)).ToArray() }" />
+            </div>
             <div class="craft-ingredients">
                 @foreach (var ingredient in Opportunity.Plan.Ingredients)
                 {

@@ -43,8 +43,38 @@ public partial class AnalyticsWorkspace : IDisposable
         await LoadCatalogAsync();
     }
 
+    [Parameter] public MarketAnalyticsPreset? Shared { get; set; }
+    [Parameter] public EventCallback<MarketAnalyticsPreset> SharedChanged { get; set; }
+    private MarketAnalyticsPreset? _received;
+    private string? _sharedVersion;
+    private MarketAnalyticsPreset SharePreset() => new()
+    {
+        Id=Guid.Empty, Name="Analyse partagée", Period=_period,Scale=_scale,MaxQuoteAgeHours=_maxAgeHours,
+        Series=_series.Select(MarketAnalyticsPresetService.Clone).ToList()
+    };
+    private async Task PublishChanges()
+    {
+        if(Shared==null || _received==null) return;
+        var current=SharePreset();
+        var version=System.Text.Json.JsonSerializer.Serialize(current);
+        if(version==_sharedVersion) return;
+        _sharedVersion=version;
+        await SharedChanged.InvokeAsync(current);
+    }
     protected override async Task OnParametersSetAsync()
     {
+        if(Shared is {} state && !ReferenceEquals(state,_received))
+        {
+            _received=state;
+            if(_sharedVersion==null) { _savedId=null; _name="Analyse partagée"; }
+            _period=state.Period; _scale=state.Scale ?? MarketAnalyticsTransformation.Base100;
+            _maxAgeHours=state.MaxQuoteAgeHours;
+            _series=state.Series.Select(MarketAnalyticsPresetService.Clone).ToList();
+            _sharedVersion=System.Text.Json.JsonSerializer.Serialize(SharePreset());
+            _loadedServer=ServerName;
+            await RefreshAsync();
+            return;
+        }
         if (_loadedServer == ServerName) return;
         _loadedServer = ServerName;
         ClosePanel(); _status = null;
@@ -68,7 +98,7 @@ public partial class AnalyticsWorkspace : IDisposable
     private async Task RefreshAsync()
     {
         if (_disposed) return;
-        if (Workspace?.DataOpen == true) { _reloadPending = true; return; }
+        if (Shared==null && Workspace?.DataOpen == true) { _reloadPending = true; return; }
         _reloadPending = false;
         if (!_catalogReady) { await LoadCatalogAsync(); if (!_catalogReady) return; }
         _error = null;

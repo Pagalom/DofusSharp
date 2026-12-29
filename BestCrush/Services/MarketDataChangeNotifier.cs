@@ -23,6 +23,24 @@ public sealed class MarketDataChangeNotifier(MarketPriceReadCache? cache=null)
                 ? latest.Values.Where(x => x.Revision > revision).Select(x => x.Change).ToArray() : []);
     }
 
+    // Only the capture writer raises this event, never an import or a manual change.
+    internal event Action<Sharing.Observation>? Scanned;
+    internal void ScannedLots(BestCrush.Domain.BestCrushDbContext db)
+    {
+        if(Scanned==null)return;
+        foreach(var row in db.MarketPriceObservations.Local) ScannedPrice(row);
+    }
+    internal void ScannedPrice(MarketPriceObservation row)
+    {
+        if(row.Source==MarketPriceSource.InGameAutomatic && !row.IsCleared)
+            Scanned?.Invoke(new(row.Id,row.ServerName,row.ObjectType,row.DofusDbId,row.ObservedAtUtc,row.Quantity,row.Price,null,0));
+    }
+    internal void ScannedCoefficient(CoefficientObservation row)
+    {
+        if(row.Source==CoefficientSource.InGameAutomatic && !row.IsCleared)
+            Scanned?.Invoke(new(row.Id,row.ServerName,MarketObjectType.Equipment,row.DofusDbId,row.ObservedAtUtc,0,0,row.CoefficientPercent,row.CaptureOrder));
+    }
+
     public event EventHandler<MarketDataChangedEventArgs>?
         Changed;
 

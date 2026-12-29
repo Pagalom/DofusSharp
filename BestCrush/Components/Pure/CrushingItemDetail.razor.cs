@@ -17,6 +17,7 @@ public partial class CrushingItemDetail : IDisposable
     [Parameter] public MarketPriceObservation? Purchase { get; set; }
     [Parameter] public CraftCostResult? Craft { get; set; }
     [Parameter] public ProfitabilityFilterMode Mode { get; set; }
+    [Parameter] public SearchItemsModel? SearchModel { get; set; }
     [Parameter] public double? Preview { get; set; }
     [Parameter] public bool ShowOverview { get; set; } = true;
     [Parameter] public EventCallback<CrushingResultSummary> SummaryChanged { get; set; }

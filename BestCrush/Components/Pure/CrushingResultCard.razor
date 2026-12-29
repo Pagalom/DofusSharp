@@ -75,7 +75,7 @@
         </span>
     </Summary>
     <ChildContent>
-        <CrushingItemDetail @ref="_detail" Mode="Mode" Equipment="Equipment" ServerName="@ServerName" Owned="Owned" Purchase="Purchase"
+        <CrushingItemDetail SearchModel="SearchModel" @ref="_detail" Mode="Mode" Equipment="Equipment" ServerName="@ServerName" Owned="Owned" Purchase="Purchase"
                             Craft="Craft" Preview="Preview" ShowOverview="false" SummaryChanged="UpdateSummary" />
         @ChildContent
     </ChildContent>
@@ -86,6 +86,7 @@
     [Parameter, EditorRequired] public string ServerName { get; set; } = "";
     [Parameter, EditorRequired] public RenderFragment Identity { get; set; } = default!;
     [Parameter] public RenderFragment? CollapsedStatus { get; set; }
+    [Parameter] public SearchItemsModel? SearchModel { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public CrushingResultSummary? RankedSummary { get; set; }
     [Parameter] public OwnedForgemagingEquipment? Owned { get; set; }

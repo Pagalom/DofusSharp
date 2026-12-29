@@ -1,4 +1,5 @@
 using BestCrush.Domain;
+using BestCrush.Models;
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
 using Microsoft.EntityFrameworkCore;
@@ -57,11 +58,52 @@ public sealed partial class OverlayWorkspaceService
         if(!string.Equals(update.Server,EquipmentSearchServer,StringComparison.OrdinalIgnoreCase) ||
             CrushingSearch.ForServer(update.Server)?.Version!=update.Version || !EquipmentSearch.CatalogueReady)return;
         var current=CrushingSearch.ForServer(update.Server);
-        if(current?.IsAnalyzing==true || current?.Error is not null)return;
-        EquipmentSearch.ImportFilters(update.Filters);EquipmentSearch.Apply();
+        if(current?.IsAnalyzing==true || current?.Error is not null || current?.Results is not null)return;
+        EquipmentSearch.ImportFilters(update.Filters);
+        bool applied = await ApplyEquipmentSearchAsync();
+        if (CrushingSearch.ForServer(update.Server)?.Version != update.Version ||
+            !string.Equals(EquipmentSearchServer, update.Server, StringComparison.OrdinalIgnoreCase)) return;
+        if (!applied) { Notify(); return; }
         if(CrushingSearch.ForServer(update.Server) is {Results:{} results} completed)EquipmentSearch.UseModuleResults(results,completed.Indicators);
         Notify();
     }
+    internal async Task<bool> ApplyEquipmentSearchAsync()
+    {
+        var filters = EquipmentSearch.ExportFilters();
+        if (filters.Origins == CoefficientOrigins.Unfiltered)
+        {
+            EquipmentSearch.Apply();
+            return EquipmentSearch.Error is null;
+        }
+        if (EquipmentSearchServer is not { } server)
+        {
+            EquipmentSearch.Error = "Sélectionnez un serveur dans BestCrush.";
+            return false;
+        }
+        try
+        {
+            await _indicatorGate.WaitAsync(_stop.Token);
+            try
+            {
+                if (server != EquipmentSearchServer || !filters.EquivalentTo(EquipmentSearch.ExportFilters())) return false;
+                using var scope = scopes.CreateScope();
+                // One snapshot per submission, even while unrelated HDV prices are being updated.
+                var market = await LoadIndicatorMarketLockedAsync(scope.ServiceProvider, server, Volatile.Read(ref _indicatorRevision));
+                if (server != EquipmentSearchServer || !filters.EquivalentTo(EquipmentSearch.ExportFilters())) return false;
+                EquipmentSearch.Apply(market.Coefficients);
+                return EquipmentSearch.Error is null;
+            }
+            finally { _indicatorGate.Release(); }
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (server == EquipmentSearchServer) EquipmentSearch.Error = "Coefficients indisponibles.";
+            logger.LogWarning(error, "Unable to filter crushing search by coefficient origin");
+        }
+        return false;
+    }
+
     private readonly SemaphoreSlim _searchCatalogueGate = new(1, 1);
     public async Task PrepareEquipmentSearchAsync(bool includeJobs = false)
     {

@@ -16,10 +16,13 @@
             @foreach (var criterion in Model.RuneFilters.ToArray()) { <FilterChip Label="@RuneLabel(criterion.RuneName)" Removed="() => RemoveRuneFilter(criterion)" Disabled="Disabled" /> }
             @if (!Model.OwnedOnly && Model.MinimumRoiPercent is { } roi) { <FilterChip Label="@($"ROI ≥ {roi:N0} %")" Removed="ClearMinimumRoi" Disabled="Disabled" /> }
             @if (Model.MinimumBenefit is { } gain) { <FilterChip Label="@($"{(Model.OwnedOnly ? "Gain net" : "Bénéfice")} ≥ {gain:N0} K")" Removed="ClearMinimumBenefit" Disabled="Disabled" /> }
-            @if (Model.CompleteDataOnly) { <FilterChip Label="Données complètes" Removed="() => Model.CompleteDataOnly = false" Disabled="Disabled" /> }
-            @if (Model.FreshDataOnly) { <FilterChip Label="Données fraîches" Removed="() => Model.FreshDataOnly = false" Disabled="Disabled" /> }
+            @if (Model.CompleteDataOnly) { <FilterChip Label="Données complètes" Removed="async () => { Model.CompleteDataOnly = false; await EconomicFiltersChanged.InvokeAsync(); }" Disabled="Disabled" /> }
+            @if (Model.FreshDataOnly) { <FilterChip Label="Données fraîches" Removed="async () => { Model.FreshDataOnly = false; await EconomicFiltersChanged.InvokeAsync(); }" Disabled="Disabled" /> }
             @if (Model.RespectJobLevels) { <FilterChip Label="Niveaux de métier" Removed="() => Model.RespectJobLevels = false" Disabled="Disabled" /> }
-            @if (Model.RequireCoefficient) { <FilterChip Label="Coefficient connu" Removed="() => Model.RequireCoefficient = false" Disabled="Disabled" /> }
+            @foreach (var origin in CoefficientOriginFilter.Options.Where(o => Model.Origins.HasFlag(o)))
+            {
+                <FilterChip Label="@origin.Label()" Removed="() => ChangeOrigins(Model.Origins & ~origin)" Disabled="Disabled" />
+            }
             @if (Model.OwnedOnly) { <FilterChip Label="Objets possédés" Removed="() => SetOwnedOnlyAsync(false)" Disabled="Disabled" /> }
         </Chips>
         <ChildContent>
@@ -84,7 +87,7 @@
                         <div class="col-6" hidden="@Model.OwnedOnly">
                             <label class="form-label small mb-1">ROI min.</label>
                             <div class="input-group input-group-sm">
-                                <InputNumber @bind-Value="Model.MinimumRoiPercent"
+                                <InputNumber @bind-Value="Model.MinimumRoiPercent" @bind-Value:after="() => EconomicFiltersChanged.InvokeAsync()"
                                              class="form-control"
                                              placeholder="—"
                                              disabled="@Disabled" />
@@ -95,7 +98,7 @@
                         <div class="col-6">
                             <label class="form-label small mb-1">@(Model.OwnedOnly ? "Gain net min." : "Bénéfice min.")</label>
                             <div class="input-group input-group-sm">
-                                <InputNumber @bind-Value="Model.MinimumBenefit"
+                                <InputNumber @bind-Value="Model.MinimumBenefit" @bind-Value:after="() => EconomicFiltersChanged.InvokeAsync()"
                                              class="form-control"
                                              placeholder="—"
                                              disabled="@Disabled" />
@@ -105,14 +108,14 @@
                     </div>
 
                     <div class="form-check form-switch">
-                        <InputCheckbox @bind-Value="Model.CompleteDataOnly"
+                        <InputCheckbox @bind-Value="Model.CompleteDataOnly" @bind-Value:after="() => EconomicFiltersChanged.InvokeAsync()"
                                        class="form-check-input"
                                        disabled="@Disabled" />
                         <label class="form-check-label small">Données complètes uniquement</label>
                     </div>
 
                     <div class="form-check form-switch">
-                        <InputCheckbox @bind-Value="Model.FreshDataOnly"
+                        <InputCheckbox @bind-Value="Model.FreshDataOnly" @bind-Value:after="() => EconomicFiltersChanged.InvokeAsync()"
                                        class="form-check-input"
                                        disabled="@Disabled" />
                         <label class="form-check-label small">Données fraîches uniquement</label>
@@ -123,12 +126,7 @@
                                disabled="@(Disabled || !CanUseProfessionLevels)" @onchange="ToggleProfessionLevels" />
                         <span class="form-check-label small">Prise en compte niveau métier</span>
                     </label>
-                    <div class="form-check form-switch">
-                        <InputCheckbox @bind-Value="Model.RequireCoefficient"
-                                       class="form-check-input"
-                                       disabled="@Disabled" />
-                        <label class="form-check-label small">Coefficient disponible</label>
-                    </div>
+                    <CoefficientOriginChoices Value="Model.Origins" ValueChanged="ChangeOrigins" Disabled="Disabled" />
                 </div>
             </div>
 
@@ -154,6 +152,7 @@
     [Parameter] public EventCallback RetryJobs { get; set; }
     [Parameter] public EventCallback JobSelectionChanged { get; set; }
     [Parameter] public RenderFragment? Actions { get; set; }
+    [Parameter] public EventCallback EconomicFiltersChanged { get; set; }
     [Parameter] public EventCallback SearchChanged { get; set; }
     private async Task ChangeSearchAsync(string value)
     {
@@ -170,10 +169,15 @@
     private async Task LevelBoundsChanged() { CheckLevelBounds(); await SearchChanged.InvokeAsync(); }
     private Task ClearLevelBound(bool minimum) { if(minimum)Model.LevelMin=null;else Model.LevelMax=null;return LevelBoundsChanged(); }
     private void ToggleProfessionLevels(ChangeEventArgs args) => Model.RespectJobLevels = CanUseProfessionLevels && args.Value is true;
-    private int ActiveCount => SelectedTypes.Count + Model.RuneFilters.Count + Model.CraftJobIds.Count +
+    private Task ChangeOrigins(CoefficientOrigins origins)
+    {
+        Model.Origins = origins;
+        return SearchChanged.InvokeAsync();
+    }
+    private int ActiveCount => Model.Origins.SelectedCount() + SelectedTypes.Count + Model.RuneFilters.Count + Model.CraftJobIds.Count +
         new[] { Model.LevelMin is not null, Model.LevelMax is not null,
             !Model.OwnedOnly && Model.MinimumRoiPercent is not null, Model.MinimumBenefit is not null, Model.OwnedOnly,
-            Model.CompleteDataOnly, Model.FreshDataOnly, Model.RequireCoefficient, Model.RespectJobLevels }.Count(x => x);
+            Model.CompleteDataOnly, Model.FreshDataOnly, Model.RespectJobLevels }.Count(x => x);
     private Task SetOwnedOnlyAsync(bool enabled)
     {
         Model.OwnedOnly = enabled;
@@ -277,14 +281,16 @@
         return SearchChanged.InvokeAsync();
     }
 
-    private void ClearMinimumRoi()
+    private Task ClearMinimumRoi()
     {
         Model.MinimumRoiPercent = null;
+        return EconomicFiltersChanged.InvokeAsync();
     }
 
-    private void ClearMinimumBenefit()
+    private Task ClearMinimumBenefit()
     {
         Model.MinimumBenefit = null;
+        return EconomicFiltersChanged.InvokeAsync();
     }
 
     private void ResetAdvanced()
@@ -296,7 +302,7 @@
         Model.MinimumBenefit = null;
         Model.CompleteDataOnly = false;
         Model.FreshDataOnly = false;
-        Model.RequireCoefficient = false;
+        Model.Origins = CoefficientOrigins.Unfiltered;
         Model.RespectJobLevels = false;
     }
 

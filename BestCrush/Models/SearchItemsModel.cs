@@ -50,7 +50,15 @@ public class SearchItemsModel
     public double? MinimumBenefit { get; set; }
     public bool CompleteDataOnly { get; set; }
     public bool FreshDataOnly { get; set; }
-    public bool RequireCoefficient { get; set; }
+    public CoefficientOrigins Origins { get; set; }
+
+    // Migrate saved "Coefficient disponible" filters without writing a second filter.
+    [JsonPropertyName("RequireCoefficient"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LegacyRequireCoefficient
+    {
+        get => false;
+        set { if (value) Origins = CoefficientOrigins.Known | CoefficientOrigins.Dofocus; }
+    }
     public bool RespectJobLevels { get; set; }
     [JsonPropertyName("ForgemagedOnly")]
     public bool OwnedOnly { get; set; }

@@ -13,6 +13,14 @@
         </dl>
         }
         <div class="crush-sheet-graphs" role="group" aria-label="Graphique de l’objet">
+            @if (_data is {} loaded && _roll is {} roll)
+            {
+                <ShareButton Kind="SheetKind.Concassage" Server="@ServerName" ItemId="Equipment.DofusDbId"
+                    Snapshot="()=>SharedSheet.Roll(SheetKind.Concassage,ServerName,Equipment.Name,Equipment.DofusDbId,Equipment.Level,
+                        roll,loaded.Market.Runes.Runes,loaded.Market.Context,_choice,Preview) with {
+                            Filters=SearchModel==null?null:SharedFilters.From(SearchModel),
+                            Purchase=_purchase,Materials=(_data?.Craft ?? Craft)?.Resources.Select(r=>new Material(r.ResourceName,r.RequiredQuantity,r.Cost)).ToArray() ?? [] }" />
+            }
             <ItemEconomicGraphButton ServerName="@ServerName" ObjectType="MarketObjectType.Equipment"
                                      ItemId="Equipment.DofusDbId" Name="@Equipment.Name" Crushing="true" Roll="_roll" Choice="_choice" />
         </div>

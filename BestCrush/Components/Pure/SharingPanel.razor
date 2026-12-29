@@ -1,0 +1,236 @@
+@using BestCrush.Services.Sharing
+@using Microsoft.Extensions.DependencyInjection
+@using System.Net
+@inject IServiceProvider Provider
+@implements IDisposable
+@if (group!=null)
+{
+    <button class="btn btn-outline-secondary" type="button" aria-label="Groupe" title="Groupe" @onclick="Manage">
+        <i class="bi bi-people"></i>@if(group.Connected){<span> @group.Members.Length</span>}
+    </button>
+    @if (group.Invitations.FirstOrDefault() is {} pending)
+    {
+        <aside class="notice panel" role="status">
+            <button type="button" class="link" @onclick="()=>Accept(pending)"><b>@pending.Alias</b> · @pending.Kind<br/>@pending.Name ↗</button>
+            <button type="button" title="Refuser" @onclick="()=>group.Answer(pending,false)">×</button>
+        </aside>
+    }
+    @if(open)
+    {
+        <div class="shade" @onclick="Close" @onkeydown="Key" tabindex="-1" @ref="surface">
+            <section role="dialog" aria-modal="true" aria-label="Partage" class="panel @(Room!=null && !picking ? "wide" : "")" @onclick:stopPropagation>
+                <div class="bar">
+                    <strong>@(picking?"Partager":Room is {} active?$"{active.Sheet.Kind} · {active.Sheet.Server}":"Groupe")</strong>
+                    @if (Room is {} shown && !picking)
+                    {
+                        @foreach(var member in group.Members.Where(m=>shown.Members.Contains(m.Id)))
+                        {
+                            <span class="avatar @(shown.Editor==member.Id?"editing":"")" style="color:@group.Color(member)" title="@member.Alias">@member.Alias[..1].ToUpperInvariant()</span>
+                        }
+                        @if(shown.Owner==group.Me)
+                        {
+                            <button type="button" title="Inviter" @onclick="()=>Pick(shown.Sheet)"><i class="bi bi-person-plus"></i></button>
+                        }
+                        <button type="button" @onclick="()=>Leave(shown.Id)">@(shown.Owner==group.Me?"Terminer":"Quitter")</button>
+                    }
+                    <button class="link" type="button" aria-label="Fermer" @onclick="Close">×</button>
+                </div>
+                @if(message!=null || group.Error!=null) { <div role="alert">@(message??group.Error)</div> }
+                @if(picking)
+                {
+                    <div class="bar"><b>@draft!.Name</b><button type="button" class="link" @onclick="ToggleAll">@(Available.All(m=>selected.Contains(m.Id))?"Tout désélectionner":"Tout sélectionner")</button></div>
+                    <div class="choices">
+                        @foreach(var member in Available)
+                        {
+                            bool on=selected.Contains(member.Id);
+                            <button type="button" @key="member.Id" style="--person:@group.Color(member)" aria-pressed="@(on?"true":"false")" @onclick="()=>Toggle(member.Id)">
+                                @member.Alias @if(on){<i class="bi bi-check-lg"></i>}
+                            </button>
+                        }
+                    </div>
+                    @if(!Available.Any()){<span>Aucun autre membre disponible.</span>}
+                    <div class="end"><button type="button" class="primary" disabled="@(!Available.Any(m=>selected.Contains(m.Id)))" @onclick="Invite">Partager</button></div>
+                }
+                else if(Room is {} room)
+                {
+                    <ErrorBoundary @key="room.Id">
+                        <ChildContent><SharedSimulation Room="room" OnEdit="ChangeSheet" /></ChildContent>
+                        <ErrorContent>Simulation indisponible.</ErrorContent>
+                    </ErrorBoundary>
+                }
+                else if(!group.Connected)
+                {
+                    <div class="rowline">
+                        <label>Pseudo<input maxlength="24" @bind="alias" /></label>
+                        <label>Historique partagé<select @bind="days">@foreach(int n in new[]{1,3,5,10,30}){<option value="@n">@n j</option>}</select></label>
+                    </div>
+                    <div class="rowline">
+                        <label>Accès<select @bind="address" disabled="@busy">
+                            @foreach(var ip in gateways)
+                            {
+                                <option value="@($"upnp:{ip}")">Internet (UPnP)@(gateways.Length>1?$" · {ip}":"")</option>
+                            }
+                            @foreach(var ip in addresses)
+                            {
+                                <option value="@ip">Local · @ip</option>
+                            }
+                        </select></label>
+                        <button type="button" disabled="@busy" @onclick="()=>Connect(true)">@(hosting?"Ouverture…":"Héberger")</button>
+                    </div>
+                    <div class="rowline">
+                        <label>Code d’invitation<input type="password" maxlength="220" @bind="code" /></label>
+                        <button type="button" class="primary" disabled="@busy" @onclick="()=>Connect(false)">Rejoindre</button>
+                    </div>
+                }
+                else
+                {
+                    @if(group.IsHost)
+                    {
+                        <div class="rowline">
+                            @if(group.InternetCode!=null)
+                            {
+                                <button type="button" class="primary" @onclick="()=>CopyCode(true)">@(copied==true?"Internet copié":"Copier code Internet")</button>
+                                <button type="button" @onclick="()=>CopyCode(false)">@(copied==false?"Local copié":"Copier code local")</button>
+                            }
+                            else
+                            {
+                                <button type="button" @onclick="()=>CopyCode(false)">@(copied==false?"Code copié":"Copier l’invitation")</button>
+                            }
+                            <button type="button" title="Renouveler le code" @onclick="()=>Rotate(null)"><i class="bi bi-arrow-clockwise"></i></button>
+                        </div>
+                    }
+                    @foreach(var person in group.Members)
+                    {
+                        <div class="bar">
+                            <b style="color:@group.Color(person)">@person.Alias @(person.Slot==0?"· Hôte":"")</b>
+                            @if(group.IsHost && person.Id!=group.Me)
+                            { <button type="button" title="Exclure et renouveler le code" @onclick="()=>Rotate(person.Id)">Exclure</button> }
+                        </div>
+                    }
+                    @foreach(var shared in group.Rooms)
+                    {
+                        <button type="button" class="link" @onclick="()=>Show(shared.Id)">@shared.Sheet.Kind · @shared.Sheet.Name ↗</button>
+                    }
+                    @if(draft!=null)
+                    { <button type="button" class="primary" @onclick="()=>Pick(draft)">Partager · @draft.Name</button> }
+                    <label><input type="checkbox" checked="@group.Duo" @onchange="e=>group.EnableDuo(e.Value is true)" /> FM en duo automatique</label>
+                    <div class="end">
+                        <button type="button" @onclick="()=>group.Pause(!group.Paused)">@(group.Paused?"Reprendre":"Suspendre") mes relevés</button>
+                        <button type="button" @onclick="Disconnect">@(group.IsHost?"Fermer le groupe":"Déconnexion")</button>
+                    </div>
+                }
+            </section>
+        </div>
+    }
+}
+@code {
+    private SharingService? group;
+    private SharedSheet? draft;
+    private Guid? roomId;
+    private RoomState? Room=>group?.Rooms.FirstOrDefault(r=>r.Id==roomId);
+    private IEnumerable<GroupMember> Available=>group!.Members.Where(m=>m.Id!=group.Me && Room?.Members.Contains(m.Id)!=true);
+    private readonly HashSet<Guid> selected=[];
+    private string alias="",address="",code="";
+    private IPAddress[] addresses=[],gateways=[];
+    private int days=10;
+    private string? message;
+    private bool open,picking,busy,hosting,focus;
+    private bool? copied;
+    private ElementReference surface;
+    protected override void OnInitialized()
+    {
+        group=Provider.GetService<SharingService>();
+        if(group==null) return;
+        group.Changed+=Refresh; group.Select+=Selected; group.Open+=OpenRoom;
+    }
+    private void Selected(SharedSheet sheet)=>_=InvokeAsync(()=>{Manage(); Pick(sheet); StateHasChanged();});
+    private void OpenRoom(Guid id)=>_=InvokeAsync(()=>{Show(id); StateHasChanged();});
+    private void Refresh()=>_=InvokeAsync(()=>{
+        if(group?.Connected!=true || roomId!=null && Room==null){roomId=null;picking=false;}
+        StateHasChanged();
+    });
+    private void Manage()
+    {
+        if(!group!.Connected)
+        {
+            try { addresses=SharingService.Addresses(); } catch { addresses=[IPAddress.Loopback]; }
+            if(addresses.Length>1) addresses=addresses.Where(ip=>!IPAddress.IsLoopback(ip)).ToArray();
+            try { gateways=addresses.Where(ip=>UpnpDiscovery.RouterFor(ip)!=null).ToArray(); }
+            catch(System.Net.NetworkInformation.NetworkInformationException) { gateways=[]; }
+            address=gateways.Length>0 ? $"upnp:{gateways[0]}" : addresses[0].ToString();
+        }
+        open=focus=true; picking=false; copied=null; roomId=null; draft=null; message=null;
+    }
+    private void Pick(SharedSheet sheet)
+    {
+        draft=sheet; selected.Clear();
+        if(!group!.Connected) return;
+        if(!sheet.Valid()){ message="Fiche incomplète.";draft=null;return; }
+        if(roomId==null && group.Rooms.Any(r=>r.Owner==group.Me))
+        {message="Termine d’abord ton partage en cours.";draft=null;return;}
+        picking=true;
+    }
+    private void Key(KeyboardEventArgs e){if(e.Key=="Escape")Close();}
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    { if(focus && open){focus=false;await surface.FocusAsync(true);} }
+    private void Close()
+    {
+        if(busy && !group!.Connected && (hosting || code.Length>0)) group.Stop();
+        open=false;draft=null;selected.Clear();code="";roomId=null;picking=false;
+    }
+    private void Toggle(Guid id){if(!selected.Remove(id)) selected.Add(id);}
+    private void ToggleAll()
+    {
+        bool clear=Available.All(m=>selected.Contains(m.Id));
+        selected.Clear(); if(!clear) selected.UnionWith(Available.Select(m=>m.Id));
+    }
+    private void Invite()
+    {
+        var ids=Available.Select(m=>m.Id).Where(selected.Contains).ToArray();
+        if(roomId is Guid id) { picking=false;group!.Post(new("invite",id,ids)); }
+        else {var s=draft;Close();group!.Post(new("create",Targets:ids,Sheet:s));}
+    }
+    private void ChangeSheet(SheetEdit edit){if(roomId is Guid id) group!.Post(new("edit",id,Edit:edit));}
+    private void Leave(Guid id){Close();group!.Post(new("leave",id));}
+    private void Accept(Invitation i)=>group!.Answer(i,true);
+    private void Show(Guid id){picking=false;open=focus=true;roomId=id;message=null;draft=null;}
+    private async Task Disconnect()
+    {
+        busy=true;
+        Close();
+        var stopped=group!.StopAsync();
+        try { await stopped; }
+        finally { busy=false; }
+    }
+    private void Rotate(Guid? id){copied=null;group!.Rotate(id);}
+    private async Task CopyCode(bool internet)
+    {
+        var invitation=internet ? group!.InternetCode : group!.Code;
+        if(invitation==null)return;
+        try{await Clipboard.Default.SetTextAsync(invitation);copied=internet;}
+        catch{message="Presse-papiers indisponible.";}
+    }
+    private async Task Connect(bool create)
+    {
+        if(busy)return;
+        busy=true;hosting=create;message=null;copied=null;
+        try
+        {
+            if(create && address.StartsWith("upnp:",StringComparison.Ordinal))
+                await group!.HostInternet(alias.Trim(),IPAddress.Parse(address[5..]),days);
+            else if(create) group!.Host(alias.Trim(),IPAddress.Parse(address),days);
+            else await group!.Join(alias.Trim(),code,days);
+            code="";
+            if(draft!=null && !create)Pick(draft);
+        }
+        catch(UpnpException ex){message=ex.Message;}
+        catch(OperationCanceledException) when(!open){}
+        catch(Exception ex){message=ex is InvalidDataException ? "Vérifie le pseudo et l’invitation." : "Connexion impossible. Vérifie le code et le réseau.";}
+        finally{hosting=busy=false;}
+    }
+    public void Dispose()
+    {
+        if(group==null)return;
+        group.Changed-=Refresh;group.Select-=Selected;group.Open-=OpenRoom;
+    }
+}

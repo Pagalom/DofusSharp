@@ -36,6 +36,22 @@ public sealed partial class OverlayWorkspaceService
         return EquipmentSearch.MissingIndicatorIds(watched);
     }
 
+    // Called under _indicatorGate. Filtering and the visible rows use the same server snapshot.
+    private async Task<EquipmentProfitabilityContext> LoadIndicatorMarketLockedAsync(
+        IServiceProvider services, string server, long revision)
+    {
+        if (_indicatorMarket is not null && server == _indicatorServer && revision == _loadedIndicatorRevision)
+            return _indicatorMarket;
+        var market = await services.GetRequiredService<EquipmentProfitabilityService>().LoadContextAsync(server, _stop.Token);
+        if (server == EquipmentSearchServer && revision == Volatile.Read(ref _indicatorRevision))
+        {
+            _indicatorServer = server;
+            _loadedIndicatorRevision = revision;
+            _indicatorMarket = market;
+        }
+        return market;
+    }
+
     public async Task PrepareEquipmentIndicatorsAsync()
     {
         if(EquipmentSearchServer is not {} server || EquipmentSearch.AnalysisPending || MissingSearchIndicatorIds(server).Length==0)return;
@@ -57,13 +73,8 @@ public sealed partial class OverlayWorkspaceService
                     .Include(item=>item.Characteristics).Include(item=>item.Recipe).ThenInclude(line=>line.Resource)
                     .Include(item=>item.EquipmentRecipe).ThenInclude(line=>line.IngredientEquipment)
                     .AsSplitQuery().ToArrayAsync(_stop.Token);
-                var market=_indicatorMarket;
-                if(market is null || server!=_indicatorServer || revision!=_loadedIndicatorRevision)
-                {
-                    market=await services.GetRequiredService<EquipmentProfitabilityService>().LoadContextAsync(server,_stop.Token);
-                    if(server!=EquipmentSearchServer || revision!=Volatile.Read(ref _indicatorRevision))return;
-                    _indicatorMarket=market;_indicatorServer=server;_loadedIndicatorRevision=revision;
-                }
+                var market = await LoadIndicatorMarketLockedAsync(services, server, revision);
+                if (server != EquipmentSearchServer || revision != Volatile.Read(ref _indicatorRevision)) return;
                 var pricing=services.GetRequiredService<MarketPriceService>();
                 var craft=services.GetRequiredService<CraftCostService>();
                 var runes=EquipmentSearch.Runes;

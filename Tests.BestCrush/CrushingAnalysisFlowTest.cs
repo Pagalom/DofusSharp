@@ -147,6 +147,35 @@ public sealed class CrushingAnalysisFlowTest
     }
 
     [Theory]
+    [InlineData(CoefficientOrigins.Unknown, false, false, true)]
+    [InlineData(CoefficientOrigins.Known, true, true, false)]
+    [InlineData(CoefficientOrigins.Dofocus, true, false, true)]
+    [InlineData(CoefficientOrigins.Unknown | CoefficientOrigins.Dofocus, false, false, true)]
+    public async Task OriginFilterUsesResolvedSourceEvenWhenValueIs100(CoefficientOrigins origins, bool dofocus, bool showA, bool showB)
+    {
+        await using var h = new Harness();
+        await h.SeedAsync();
+        if (dofocus)
+        {
+            using var db = h.Database.CreateContext();
+            db.CoefficientObservations.Add(new() { DofusDbId = 200, ServerName = Server, CoefficientPercent = 100,
+                Source = CoefficientSource.DofocusInitial, ObservedAtUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        else h.Remote.Setup(x => x.GetItemAsync(200, It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException());
+        var root = await h.Renderer.Dispatcher.InvokeAsync(() => h.Renderer.RenderComponentAsync<TestPage>(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["ServerName"] = Server })));
+        await h.Renderer.Dispatcher.InvokeAsync(() =>
+        {
+            h.Activator.Form!.Model.Origins = origins;
+            return Analyze(h.Activator.Page!);
+        });
+        var html = WebUtility.HtmlDecode(await h.Renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        Assert.Equal(showA, html.Contains("Cible A"));
+        Assert.Equal(showB, html.Contains("Cible B"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ExpandedResultsUseSynchronizedStocksOnActualServer(bool hasRunePrices)
@@ -278,7 +307,10 @@ public sealed class CrushingAnalysisFlowTest
             typeof(global::BestCrush.Components.Pure.SearchItemsForm).GetMethod("ToggleAdvanced", Hidden)!.Invoke(h.Activator.Form, null);
             typeof(ComponentBase).GetMethod("StateHasChanged", Hidden)!.Invoke(h.Activator.Form, null);
         });
-        Assert.Contains("Runes / caractéristiques", WebUtility.HtmlDecode(await h.Renderer.Dispatcher.InvokeAsync(root.ToHtmlString)));
+        var advancedFilters = WebUtility.HtmlDecode(await h.Renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        Assert.Contains("Runes / caractéristiques", advancedFilters);
+        Assert.Contains(">Origine du coefficient</span>", advancedFilters);
+        Assert.Contains("title=\"Connu\"", advancedFilters);
         Task? scan = null;
         await h.Renderer.Dispatcher.InvokeAsync((Action)(() => scan = Analyze(h.Activator.Page!)));
         try

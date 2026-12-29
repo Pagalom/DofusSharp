@@ -19,7 +19,7 @@ public partial class Server
             ProfitabilityFilterMode.Best;
         Model.CompleteDataOnly = true;
         Model.FreshDataOnly = true;
-        Model.RequireCoefficient = true;
+        Model.Origins = CoefficientOrigins.Known | CoefficientOrigins.Dofocus;
 
         _sortOrder = SortOrder.BestYield;
         _selectedPresetId = null;
@@ -73,12 +73,6 @@ public partial class Server
         if (model is null)
         {
             return true;
-        }
-
-        if (model.RequireCoefficient &&
-            item.Coefficient.CoefficientPercent <= 0)
-        {
-            return false;
         }
 
         if (model.CompleteDataOnly &&

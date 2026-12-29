@@ -66,6 +66,9 @@
                         </div>
                     </div>
                     <div class="fm-header-actions">
+                        <ShareButton Kind="SheetKind.Forgemagie" Server="@ServerName" ItemId="session.ItemId"
+                            Snapshot="()=>SharedSheet.Roll(SheetKind.Forgemagie,ServerName,session.ItemName,session.ItemId,session.Level,
+                                session.Lines,_view?.Runes ?? [],_view?.Crushing,_view?.CrushFocus) with { Sink=session.Sink }" />
                         <label class="fm-budget">Budget
                             <span class="fm-number"><input class="form-control form-control-sm" type="number" min="0" step="1" placeholder="Sans limite"
                                 @bind="session.Budget" @bind:after="EditedAsync" disabled="@(Busy || paused)" /><span>K</span></span>

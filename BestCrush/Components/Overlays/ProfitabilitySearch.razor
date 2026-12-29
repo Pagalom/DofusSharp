@@ -26,6 +26,7 @@
                     @foreach(var type in AvailableTypes)
                     {<button type="button" class="@(Search.Types.Contains(type) ? "selected" : null)" title="@type.ToDisplayName()" aria-label="@type.ToDisplayName()" aria-pressed="@Search.Types.Contains(type).ToString().ToLowerInvariant()" @onclick="()=>ToggleType(type)"><img src="@EquipmentTypeFilter.TypeImage(type)" alt="" /></button>}
                 </div></fieldset>
+                <CoefficientOriginChoices Compact="true" @bind-Value="Search.Origins" @bind-Value:after="PublishFilters" Disabled="_submitting" />
                 <fieldset><legend>Runes</legend>
                     <div class="rune-filter-tools"><input type="search" aria-label="Chercher une rune" placeholder="Rune…" @bind="_runeSearch" @bind:event="oninput" /><select @bind="Search.RuneMatchMode" @bind:after="PublishFilters" aria-label="Correspondance des runes"><option value="@RuneFilterMatchMode.Any">Au moins une</option><option value="@RuneFilterMatchMode.All">Toutes</option></select></div>
                     <div class="icon-choices rune-choices">
@@ -117,8 +118,7 @@
             await SearchOpened.InvokeAsync();
             await Data.PrepareEquipmentSearchAsync();
             if(!Search.CatalogueReady)return;
-            Search.Apply();
-            if(Search.Error is not null)return;
+            if(!await Data.ApplyEquipmentSearchAsync())return;
             Data.PublishEquipmentSearchFilters(analyze:true);
             await Data.PrepareEquipmentIndicatorsAsync();
             var exact=Search.Results.FirstOrDefault(e=>e.Name.Equals(Search.Text.Trim(),StringComparison.CurrentCultureIgnoreCase));

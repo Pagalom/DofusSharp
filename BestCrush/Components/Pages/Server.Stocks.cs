@@ -64,6 +64,7 @@ public partial class Server
 
     private void AddVisibleCalculation(EquipmentProfitabilityResult calculation)
     {
+        if (Model is { } model && !model.Origins.Matches(calculation.Coefficient)) return;
         long id = calculation.Equipment.DofusDbId;
         var plan = UseStockCalculation ? _stockPlans.GetValueOrDefault(id) : null;
         var all = plan is not null ? _stockResults[id] : calculation.Scenarios
@@ -89,7 +90,8 @@ public partial class Server
     private void RebuildVisibleCalculations()
     {
         if (_rankedItems is null || _unrankedItems is null) return;
-        var failures = _unrankedItems.Where(x => !_baseCalculations.ContainsKey(x.DofusDbId)).ToArray();
+        var failures = _unrankedItems.Where(x => !_baseCalculations.ContainsKey(x.DofusDbId) &&
+            (Model is null || Model.Origins.Matches(_coefficients.GetValueOrDefault(x.DofusDbId)))).ToArray();
         _rankedItems = new();
         _unrankedItems = new(failures);
         foreach (var calculation in _baseCalculations.Values) AddVisibleCalculation(calculation);

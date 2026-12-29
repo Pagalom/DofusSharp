@@ -76,6 +76,7 @@ public partial class AnalyticsWorkspace
     { if (_draft is null) return; _draft.SelectionMode = mode; DraftModeChanged(); if (mode == MarketAnalyticsSelectionMode.Single) BuilderSearchChanged(); }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await PublishChanges();
         if (!_focusPanel || _panel == AnalyticsPanel.None) return;
         _focusPanel = false;
         await _panelFocus.FocusAsync(preventScroll:true);

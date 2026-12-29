@@ -145,6 +145,7 @@ internal sealed partial class NetworkObservationWriter(
             {
                 // Duplicate captures inside the existing confirmation interval changed no stored date or price.
                 // A persisted confirmation (even at the same price) still refreshes all freshness indicators.
+                if (snapshot.Persisted) marketDataChangeNotifier.ScannedLots(context);
                 if (snapshot.Persisted && snapshot.Lots.Count>0)
                     marketDataChangeNotifier.Notify(objectType.Value, checked((long)market.ItemId), serverName,
                         snapshot.Lots.Count==1?snapshot.Lots[0]:0);
@@ -187,7 +188,7 @@ internal sealed partial class NetworkObservationWriter(
 
             int quantity = quantities[index];
 
-            await marketPriceService
+            var price = await marketPriceService
                 .AddObservationAsync(
                     objectType.Value,
                     checked((long)market.ItemId),
@@ -200,6 +201,8 @@ internal sealed partial class NetworkObservationWriter(
             if (!currentServerState.IsCaptureLeaseActive(lease))
                 return;
 
+            if (context.Entry(price).State != EntityState.Detached)
+                marketDataChangeNotifier.ScannedPrice(price);
             marketDataChangeNotifier.Notify(
                 objectType.Value,
                 checked((long)market.ItemId),
@@ -331,7 +334,7 @@ internal sealed partial class NetworkObservationWriter(
                 if (!currentServerState.IsCaptureLeaseActive(lease))
                     return;
 
-                await coefficientService
+                var coefficient = await coefficientService
                     .AddObservationAsync(
                         checked((long)item.ItemId),
                         serverName,
@@ -342,6 +345,7 @@ internal sealed partial class NetworkObservationWriter(
                 if (!currentServerState.IsCaptureLeaseActive(lease))
                     return;
 
+                marketDataChangeNotifier.ScannedCoefficient(coefficient);
                 marketDataChangeNotifier.Notify(
                     MarketObjectType.Equipment,
                     checked((long)item.ItemId),

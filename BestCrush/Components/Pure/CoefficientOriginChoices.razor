@@ -1,0 +1,31 @@
+@using BestCrush.Models
+
+<div class="coefficient-origins @(Compact ? "compact" : null)" role="group" aria-label="Origine du coefficient">
+    <span>@(Compact ? "Coefficient :" : "Origine du coefficient")</span>
+    <div class="choices">
+        @foreach (var origin in CoefficientOriginFilter.Options)
+        {
+            <label title="@origin.Label()">
+                <input type="checkbox" checked="@Value.HasFlag(origin)" disabled="@Disabled" aria-label="@origin.Label()"
+                       @onchange="() => ValueChanged.InvokeAsync(Value ^ origin)" />
+                <span aria-hidden="true">
+                    @if (origin == CoefficientOrigins.Dofocus)
+                    {
+                        <i class="bi bi-egg"></i>
+                    }
+                    else
+                    {
+                        @(origin == CoefficientOrigins.Unknown ? "?" : "V")
+                    }
+                </span>
+            </label>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public CoefficientOrigins Value { get; set; }
+    [Parameter] public EventCallback<CoefficientOrigins> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool Compact { get; set; }
+}

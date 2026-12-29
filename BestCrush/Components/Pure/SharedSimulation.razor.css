@@ -1,0 +1,13 @@
+.analysis{background:#fff9e6;color:#222e34;padding:1rem;border-radius:6px}
+.values{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;padding:.5rem 0}
+.values strong{margin-right:auto;color:#e4c27a}
+label,.values span{display:grid;gap:.25rem;font-size:.85rem}
+input,select{background:#162529;color:inherit;border:1px solid #5b736e;border-radius:5px;padding:.3rem;max-width:10rem}
+.exo{align-self:flex-start}
+table{width:100%;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #50635f;text-align:right;padding:.45rem}
+th{color:#e4c27a}
+td:first-child,th:first-child{text-align:left}
+td input{max-width:6rem;text-align:right}
+td label{justify-content:end}
+.odds{display:inline-block;margin-left:.75rem}

@@ -1,0 +1,22 @@
+ .shade,.notice{position:fixed;z-index:2050;font-size:.925rem;white-space:normal;text-align:left}
+.shade{inset:0;background:#101c2366;display:grid;place-items:center;outline:none}
+.panel{color:#f3f1e7;background:#222e34;border:1px solid #536963;border-radius:10px;padding:1rem;box-shadow:0 12px 40px #0005;display:flex;flex-direction:column;gap:.8rem;width:min(410px,94vw);max-height:88vh;overflow:auto;overflow-wrap:anywhere}
+.panel.wide{width:min(960px,95vw)}
+.panel strong,.panel .link{color:#e4c27a}
+.notice{right:1rem;top:5rem;z-index:2060;width:auto;max-width:90vw;flex-direction:row;align-items:center}
+.bar,.end,.rowline,.choices{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.rowline{align-items:flex-end}
+.rowline label{flex:1;min-width:8rem}
+.rowline input,.rowline select{display:block;width:100%;margin-top:.25rem;color:inherit;background:#162529;border:1px solid #637572;border-radius:5px;padding:.4rem}
+.bar>:first-child{margin-right:auto}
+.bar:first-child{padding-bottom:.65rem;border-bottom:1px solid #50635f}
+.end{justify-content:flex-end}
+.panel button{background:#31423f;color:inherit;border:1px solid #758983;padding:.4rem .65rem;border-radius:6px;line-height:1.45}
+.panel button:hover{border-color:#e4c27a}
+.panel button:disabled{opacity:.55}
+.panel button.link{background:transparent;border:none;padding:.2rem}
+.panel button.primary{background:#e4c27a;color:#202e33}
+.choices button[aria-pressed=true]{border-color:var(--person);box-shadow:inset 0 0 0 1px var(--person);background:color-mix(in srgb,var(--person) 18%,#263332)}
+.choices i{color:var(--person)}
+.avatar{display:grid;place-items:center;border:1px solid;width:1.75rem;height:1.75rem;border-radius:100%;font-weight:600}
+.editing{box-shadow:0 0 0 2px currentColor}

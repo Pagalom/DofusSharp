@@ -3,6 +3,7 @@ using System.Text;
 using BestCrush.Domain.Models;
 using BestCrush.Domain.Services;
 using BestCrush.Network.Protocol;
+using BestCrush.Models;
 
 namespace BestCrush.Services;
 
@@ -13,6 +14,7 @@ public sealed record OwnedForgemagingEquipment(string Key, Equipment Equipment, 
 {
     internal ForgemagingReceipt Receipt => ForgemagingReceipt.FromAttempts(Attempts);
     internal int RuneCount => Attempts.Sum(attempt => attempt.RuneCount + (attempt.Signature is null ? 0 : 1));
+    public CoefficientOrigins Origin { get; init; } = HasCoefficient ? CoefficientOrigins.Known : CoefficientOrigins.Unknown;
     internal bool HasOver { get; init; }
     internal bool HasExo { get; init; }
     public EquipmentAcquisition? Acquisition { get; init; }
@@ -160,8 +162,9 @@ internal static class ForgemagedEquipmentStock
             (acquisition?.Kind != EquipmentAcquisitionKind.Craft || (craft is { IsComplete: true } &&
                 craft.Resources.All(line => line.Purchase?.Freshness == DataFreshness.Fresh)));
         return new(key, item, container, quantity, roll, fromWorkshop, attempts, comparison, gain,
-            CrushingCoefficient.Percent(context.CoefficientPercent,context.Source)>0, fresh, knownCost, unpriced, unobservedChanges)
+            !CrushingCoefficient.IsUnknown(context.CoefficientPercent, context.Source), fresh, knownCost, unpriced, unobservedChanges)
         {
+            Origin = CoefficientOriginFilter.Classify(context.CoefficientPercent, context.Source),
             HasOver = hasOver, HasExo = hasExo,
             Acquisition = acquisition, AcquisitionCost = acquisitionCost
         };

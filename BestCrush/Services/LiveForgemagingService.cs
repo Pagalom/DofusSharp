@@ -69,6 +69,10 @@ public sealed class LiveForgemagingService : IDisposable
         _servers.ServerSelectionChanged += ContextChanged;_servers.PlayedServerChanged += ContextChanged;
         _worker = Task.Run(ConsumeAsync);
     }
+    internal (string Server, LiveForgemagingView View) ActiveWorkshop()
+    {
+        lock (_sync) return (_server,View(_server));
+    }
     public LiveForgemagingView View(string? server)
     {
         lock (_sync)

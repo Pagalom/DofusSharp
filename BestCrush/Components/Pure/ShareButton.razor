@@ -1,0 +1,39 @@
+@using BestCrush.Services.Sharing
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Provider
+@implements IDisposable
+@if (group!=null)
+{
+    <span class="d-inline-flex align-items-center gap-1">
+        @if (Active is {} active)
+        {
+            @foreach(var member in group.Members.Where(m=>active.Members.Contains(m.Id)))
+            {
+                <button type="button" class="bc-avatar" style="color:@group.Color(member)" title="@member.Alias"
+                        @onclick="()=>group.Show(active.Id)">@member.Alias[..1].ToUpperInvariant()</button>
+            }
+        }
+        <button type="button" class="btn btn-sm btn-outline-secondary" title="Partager" aria-label="Partager"
+                @onclick="Share" @onclick:stopPropagation><i class="bi bi-share"></i></button>
+    </span>
+}
+@code {
+    [Parameter] public Func<SharedSheet>? Snapshot { get; set; }
+    [Parameter] public SheetKind Kind { get; set; }
+    [Parameter] public long ItemId { get; set; }
+    [Parameter] public string? Server { get; set; }
+    private SharingService? group;
+    private RoomState? Active=>group?.Rooms.FirstOrDefault(r=>r.Sheet.Kind==Kind && r.Sheet.ItemId==ItemId && r.Sheet.Server==Server);
+    protected override void OnInitialized()
+    {
+        group=Provider.GetService<SharingService>();
+        if(group!=null) group.Changed+=Refresh;
+    }
+    private void Refresh()=>_=InvokeAsync(StateHasChanged);
+    private void Share()
+    {
+        if(Active is {} room) group!.Show(room.Id);
+        else if(Snapshot!=null) group!.Pick(Snapshot());
+    }
+    public void Dispose(){ if(group!=null) group.Changed-=Refresh; }
+}

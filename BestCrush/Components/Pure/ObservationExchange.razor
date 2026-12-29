@@ -1,0 +1,86 @@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Provider
+
+@if(store!=null)
+{
+    <section class="border rounded p-3 mb-3">
+        <h6 class="mb-3">Import / Export · Prix HDV et coefficients</h6>
+        <div class="d-flex flex-wrap gap-2">
+            <select class="form-select w-auto" aria-label="Période des relevés" disabled="@busy" @bind="days" @bind:after="Reset">
+                @foreach(int d in new[]{1,3,5,10,30,0})
+                {<option value="@d">@(d==0?"Historique complet":$"{d} j")</option>}
+            </select>
+            <input type="password" maxlength="128" class="form-control w-auto" aria-label="Mot de passe" placeholder="Mot de passe (facultatif)" autocomplete="new-password" @bind="password" @bind:after="Reset" disabled="@busy"/>
+            <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="Export">Exporter</button>
+            <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="Choose">Importer</button>
+        </div>
+        @if(preview is {} file)
+        {
+            <div class="mt-2">Signature · @file.Fingerprint</div>
+            <div class="d-flex gap-2 mt-2">
+                <button type="button" class="btn btn-primary" @onclick="Confirm" disabled="@(busy || file.Rows.Length==0)">Intégrer @file.Rows.Length.ToString("N0") relevés</button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="Reset">Annuler</button>
+            </div>
+        }
+        @if(status!=null){<div class="small mt-2 text-break" role="status">@status</div>}
+    </section>
+}
+
+@code {
+    private ObservationStore? store;
+    private int days=10;
+    private string password="";
+    private string? status;
+    private FilePreview? preview;
+    private bool busy;
+    protected override void OnInitialized()=>store=Provider.GetService<ObservationStore>();
+    private void Reset(){preview=null;status=null;}
+    private async Task Export()
+    {
+        Reset();busy=true;
+        try
+        {
+            using var signer=await ObservationFile.Signer();
+            var since=days==0?DateTime.UnixEpoch:DateTime.UtcNow.AddDays(-days);
+            var bytes=await Task.Run(()=>ObservationFile.Pack(signer,store!.Read(since),password));
+            var folder=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var path=Path.Combine(folder,$"BestCrush-{DateTime.Now:yyyyMMdd-HHmmss-fff}.bcshare");
+            await using var target=new FileStream(path,FileMode.CreateNew,FileAccess.Write);
+            await target.WriteAsync(bytes);
+            status=$"{path} · {ObservationFile.Fingerprint(signer)}";password="";
+        }
+        catch(Exception){status="Export impossible. Vérifie le dossier Documents ou réduis la période.";}
+        finally{busy=false;}
+    }
+    private async Task Choose()
+    {
+        Reset();busy=true;
+        try
+        {
+            var file=await FilePicker.Default.PickAsync(new PickOptions{PickerTitle="Relevés BestCrush",
+                FileTypes=new FilePickerFileType(new Dictionary<DevicePlatform,IEnumerable<string>>{[DevicePlatform.WinUI]=[".bcshare"]})});
+            if(file==null)return;
+            await using var source=await file.OpenReadAsync();
+            if(source.Length>ObservationFile.Limit)throw new InvalidDataException();
+            byte[] data=new byte[source.Length];await source.ReadExactlyAsync(data);
+            var parsed=await Task.Run(()=>ObservationFile.Unpack(data,password));
+            preview=parsed with { Rows=parsed.Rows.Where(x=>x.Valid(days)).ToArray() };
+            password="";
+        }
+        catch(Exception){status="Fichier ou mot de passe invalide.";}
+        finally{busy=false;}
+    }
+    private async Task Confirm()
+    {
+        if(preview==null || busy)return;
+        busy=true;
+        try
+        {
+            var rows=preview.Rows;
+            var count=await Task.Run(()=>store!.Import(rows));
+            preview=null;status=$"{count:N0} nouveaux relevés";
+        }
+        catch(Exception){status="Import impossible.";}
+        finally{busy=false;}
+    }
+}

@@ -127,7 +127,7 @@
                 .Select(item => item.DofusDbId).ToHashSet();
             return _rows.Where(row => (accepted is null || accepted.Contains(row.Equipment.DofusDbId)) &&
                     (!filters.CompleteDataOnly || row.Gain is not null) && (!filters.FreshDataOnly || row.Fresh) &&
-                    (!filters.RequireCoefficient || row.HasCoefficient) &&
+                    filters.Origins.Includes(row.Origin) &&
                     (filters.MinimumBenefit is not { } min || row.Gain >= min) && MatchesRunes(row, filters))
                 .OrderByDescending(row => row.Gain.HasValue).ThenByDescending(row => row.Gain)
                 .ThenByDescending(row => row.Crushing?.Target?.Value).ThenBy(row => row.Equipment.Name).ToArray();

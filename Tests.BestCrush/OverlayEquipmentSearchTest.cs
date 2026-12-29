@@ -24,6 +24,43 @@ public sealed class OverlayEquipmentSearchTest
         item.Characteristics=lines.Select(l=>new ItemCharacteristicLine(item,l.Stat,l.From,l.To)).ToArray();return item;
     }
     private static readonly Rune[] Runes=[new(10){Name="Rune Fo",Characteristic=Characteristic.Strength},new(11){Name="Rune Sa",Characteristic=Characteristic.Wisdom}];
+    [Fact]
+    public async Task OriginSelectionUsesServerObservationsBeforeLimitingVisibleRows()
+    {
+        using var database = new TestDatabase();
+        using var db = database.CreateContext();
+        foreach (var (id, server, source) in new[] {
+            (21, "Kourial", CoefficientSource.InGameAutomatic), (22, "Kourial", CoefficientSource.Manual),
+            (23, "Kourial", CoefficientSource.DofocusInitial), (24, "Brial", CoefficientSource.Manual) })
+            db.CoefficientObservations.Add(new() { DofusDbId = id, ServerName = server, CoefficientPercent = 100,
+                Source = source, ObservedAtUtc = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var priority = new TestDataPriorityProvider();
+        var prices = new MarketPriceService(db, priority);
+        using var provider = new ServiceCollection().AddSingleton(new ItemsService(db, null!, null!, null!, null!))
+            .AddSingleton(prices).AddSingleton(new CoefficientService(db, priority)).AddSingleton(new CraftCostService(prices))
+            .AddSingleton(new CrushService(database)).AddSingleton<IBestCrushSettingsProvider>(new Conservative())
+            .AddSingleton<EquipmentProfitabilityService>().BuildServiceProvider();
+        var data = Data(provider);
+        var search = data.EquipmentSearch;
+        search.Load(Enumerable.Range(1, 24).Select(id => Item(id, $"Amulette {id:00}", 10, EquipmentType.Amulet)), Runes);
+        search.Origins = CoefficientOrigins.Known;
+        Assert.True(await data.ApplyEquipmentSearchAsync());
+        Assert.Equal(new long[] { 21, 22 }, search.Results.Select(e => e.DofusDbId));
+        search.Origins |= CoefficientOrigins.Dofocus;
+        Assert.True(await data.ApplyEquipmentSearchAsync());
+        Assert.Equal(2, search.FilterCount);
+        Assert.Equal(new long[] { 21, 22, 23 }, search.Results.Select(e => e.DofusDbId));
+        search.Origins = CoefficientOrigins.Unknown;
+        Assert.True(await data.ApplyEquipmentSearchAsync());
+        Assert.Equal(21, search.Results.Count);
+        Assert.Equal(24, search.Results.Last().DofusDbId);
+        search.ResetFilters();
+        Assert.True(await data.ApplyEquipmentSearchAsync());
+        Assert.Equal(0, search.FilterCount);
+        Assert.Equal(24, search.Results.Count);
+    }
+
     [Fact] public void CombinesNameJobTypesLevelsAndAnyOrAllPositiveAverageRunes()
     {
         var state=new OverlayEquipmentSearchState();
@@ -168,6 +205,10 @@ public sealed class OverlayEquipmentSearchTest
         await using var renderer=new HtmlRenderer(provider,provider.GetRequiredService<ILoggerFactory>());
         async Task<string> Html()=>await renderer.Dispatcher.InvokeAsync(async()=>WebUtility.HtmlDecode((await renderer.RenderComponentAsync<ProfitabilitySearch>()).ToHtmlString()));
         var filters=await Html();Assert.Contains("img/dofus/jobs/16.png",filters);Assert.Contains("title=\"Bijoutier\"",filters);Assert.Contains("title=\"Rune Fo\"",filters);
+        Assert.Contains("bi-egg", filters);
+        Assert.Contains(">Coefficient :</span>", filters);
+        Assert.Contains("title=\"Connu\"", filters);
+        foreach (var origin in CoefficientOriginFilter.Options) Assert.Contains(origin.Label(), filters);
         Assert.DoesNotContain("ROI",filters);Assert.Contains("Niveau minimum",filters);Assert.Contains("Mes équipements",filters);
         data.EquipmentSearch.FiltersOpen=false;var results=await Html();Assert.Contains("Anneau A",results);
         Assert.DoesNotContain("Jet moyen",results);

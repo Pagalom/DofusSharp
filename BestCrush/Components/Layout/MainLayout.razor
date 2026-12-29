@@ -177,6 +177,7 @@
                 @(CurrentDofusClientsState.SelectedClient?.DisplayName ?? CurrentCharacterState.ActiveProfile?.Name ?? "Personnages")
             </a>
 
+            <SharingPanel />
             <button type="button" class="btn btn-outline-secondary"
                     title="Paramètres" aria-label="Paramètres" @onclick="_workspace.OpenSettings">⚙</button>
         </div>
